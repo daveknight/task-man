@@ -18,8 +18,8 @@ function message(error: unknown): string {
 
 /**
  * Files live on the task sheet only: a thumbnail for a photo, a file icon and the name
- * otherwise. Nothing about them is shown on the board row. One Add file button opens the
- * system picker, with no accept filter and no capture flag, so a phone may still offer
+ * otherwise. Nothing about them is shown on the board row. A "+ Add" link in the
+ * header opens the system picker, with no accept filter and no capture flag, so a phone may still offer
  * the camera, the photo library, or files. A photo is still downscaled before upload.
  * A previewable image's name opens a full-screen preview and puts that file on
  * the address. Any other file opens its signed URL, with no history entry.
@@ -83,6 +83,20 @@ export function FilesCard({ task }: { task: Task }) {
         <div className="flex min-h-row items-center gap-row-gap px-row-x">
           <Icon name="file" className="size-icon shrink-0 text-muted-foreground" />
           <span className="optical-center flex-1 text-body">Attachments</span>
+          {!task.deletedAt && (
+            <>
+              <input ref={fileInput} data-slot="file-input" type="file" multiple tabIndex={-1} aria-hidden className="sr-only" onChange={onPick} />
+              <button
+                type="button"
+                data-slot="file-add"
+                disabled={locked}
+                onClick={() => fileInput.current?.click()}
+                className="inline-flex shrink-0 items-center self-stretch rounded-sm text-body text-action-link underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 disabled:opacity-50"
+              >
+                <span className="optical-center">+ Add</span>
+              </button>
+            </>
+          )}
         </div>
         {files.isError && <p className="px-row-x py-2 text-footnote text-destructive">Couldn't load files.</p>}
         {list.map((file) => (
@@ -126,19 +140,8 @@ export function FilesCard({ task }: { task: Task }) {
             )}
           </div>
         ))}
-        {!task.deletedAt && (
-          <div className="flex flex-col gap-2 px-row-x py-2">
-            <input ref={fileInput} data-slot="file-input" type="file" multiple tabIndex={-1} aria-hidden className="sr-only" onChange={onPick} />
-            <div data-slot="file-add">
-              <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-control" disabled={locked} onClick={() => fileInput.current?.click()}>
-                <Icon name="file" data-icon="inline-start" />
-                Add file
-              </Button>
-            </div>
-            {activity === 'adding' && <p className="text-footnote text-muted-foreground">Adding…</p>}
-            {activity === 'deleting' && <p className="text-footnote text-muted-foreground">Deleting…</p>}
-          </div>
-        )}
+        {activity === 'adding' && <p className="px-row-x py-2 text-footnote text-muted-foreground">Adding…</p>}
+        {activity === 'deleting' && <p className="px-row-x py-2 text-footnote text-muted-foreground">Deleting…</p>}
       </RowList>
       <ImagePreview file={preview?.url && isPreviewableImage(preview.mime) ? { filename: preview.filename, url: preview.url } : null} onClose={closePreview} />
     </div>

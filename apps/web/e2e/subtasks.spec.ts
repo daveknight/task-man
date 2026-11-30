@@ -269,7 +269,7 @@ test('in the overlay sheet, Escape finishes the list without closing the sheet',
   await row(page, TASK).getByText(TASK).click();
   const sheet = page.locator('[data-slot=sheet-content]');
   await expect(sheet.locator('[data-slot=subtasks-card]')).toBeVisible();
-  await sheet.getByRole('button', { name: '+ Add' }).click();
+  await sheet.locator('[data-slot=subtasks-card]').getByRole('button', { name: '+ Add' }).click();
   await page.keyboard.type('Measure the old wheel');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
