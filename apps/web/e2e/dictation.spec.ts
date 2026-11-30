@@ -18,15 +18,16 @@ async function openCapture(page: Page, mode: DictationMode) {
 
 test('dictation writes the note, shows a local meter, and stops when editing ends', async ({ page }) => {
   const dialog = await openCapture(page, 'ok');
-  const footer = dialog.locator('[data-slot=capture-footer]');
   const note = dialog.getByRole('textbox', { name: 'Note' });
+  const actions = dialog.locator('[data-slot=capture-actions]');
 
   expect((await dictationProbe(page)).starts).toBe(0);
   await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toHaveCount(1);
-  await expect(footer.getByRole('button', { name: 'Cancel' })).toBeVisible();
-  await expect(footer.getByRole('button', { name: 'Done' })).toBeVisible();
-  await expect(footer.getByRole('button', { name: 'Dictate', exact: true })).toHaveCount(0);
-  await expect(footer.getByRole('button', { name: 'Stop dictation', exact: true })).toHaveCount(0);
+  await expect(dialog.locator('[data-slot=capture-footer]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Done' })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Dictate', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Stop dictation', exact: true })).toHaveCount(0);
 
   await note.fill('Remember: ');
   await dialog.getByRole('button', { name: 'Dictate', exact: true }).click();
@@ -67,7 +68,7 @@ test('dictation writes the note, shows a local meter, and stops when editing end
 
   await dialog.getByRole('button', { name: 'Dictate', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Stop dictation', exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (await dictationProbe(page)).trackStops).toBeGreaterThan(1);
 });
@@ -82,7 +83,7 @@ test('a missing speech API or a refused microphone leaves the note usable', asyn
   await note.fill('Still typing');
   await expect(missing.getByRole('button', { name: 'Done' })).toBeEnabled();
 
-  await missing.getByRole('button', { name: 'Cancel' }).click();
+  await missing.getByRole('button', { name: 'Close' }).click();
   const blocked = await openCapture(page, 'denied-speech');
   await blocked.getByRole('button', { name: 'Dictate', exact: true }).click();
   await expect(blocked.locator('[data-slot=capture-dictation]')).toHaveText('The microphone was blocked. You can still type the note.');
@@ -102,7 +103,7 @@ test('a refused meter or one that fights the recognizer is skipped', async ({ pa
   await expect(refused.getByRole('textbox', { name: 'Note' })).toHaveValue('buy milk');
   expect((await dictationProbe(page)).recorders).toBe(0);
 
-  await refused.getByRole('button', { name: 'Cancel' }).click();
+  await refused.getByRole('button', { name: 'Close' }).click();
   const fight = await openCapture(page, 'fight');
   await fight.getByRole('button', { name: 'Dictate', exact: true }).click();
   await expect.poll(async () => (await dictationProbe(page)).starts).toBeGreaterThan(1);

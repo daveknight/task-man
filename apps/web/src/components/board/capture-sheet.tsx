@@ -162,9 +162,12 @@ function CaptureBody({
   const addLabel = confirmLabel(ready);
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-slot="capture-sheet">
-      <div className="px-4 pt-4 pb-2">
-        <h2 className="text-body font-semibold">Capture</h2>
+    <div className="flex h-full min-h-0 flex-col pb-[env(safe-area-inset-bottom)]" data-slot="capture-sheet" data-base-ui-swipe-ignore>
+      <div className="flex items-center gap-2 px-4 pt-4 pb-2">
+        <h2 className="optical-center min-w-0 flex-1 text-body font-semibold">Capture</h2>
+        <Button type="button" variant="ghost" size="icon" aria-label="Close" className="pointer-coarse:size-control" onClick={onClose}>
+          <Icon name="close" className="size-5" />
+        </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3">
         {phase === 'edit' && (
@@ -178,12 +181,15 @@ function CaptureBody({
               className="min-h-40 scroll-mt-[env(safe-area-inset-top)] text-body"
               onChange={(event) => note.edit(event.target.value)}
             />
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3" data-slot="capture-actions">
               <Button type="button" variant="outline" aria-pressed={note.listening} className="pointer-coarse:h-control aria-pressed:bg-muted" onClick={note.press}>
                 <Icon name="dictate" active={note.listening} data-icon="inline-start" className={note.listening ? 'text-destructive' : undefined} />
                 {note.listening ? 'Stop dictation' : 'Dictate'}
               </Button>
               {note.showMeter && <LevelMeter level={note.level} />}
+              <Button className="pointer-coarse:h-control ml-auto" disabled={!canSubmit} onClick={() => void done()}>
+                Done
+              </Button>
             </div>
             {note.message && (
               <p role="status" data-slot="capture-dictation" className="text-footnote text-muted-foreground">
@@ -275,40 +281,34 @@ function CaptureBody({
           </>
         )}
       </div>
-      <div data-slot="capture-footer" className="flex items-center gap-2 border-t border-border px-4 py-3">
-        {phase === 'review' && (
+      {phase === 'review' && (
+        <div data-slot="capture-footer" className="flex items-center gap-2 border-t border-border px-4 py-3">
           <Button variant="outline" className="pointer-coarse:h-control" onClick={recapture}>
             Recapture
           </Button>
-        )}
-        <Button variant="ghost" className="pointer-coarse:h-control" onClick={onClose}>
-          Cancel
-        </Button>
-        {phase === 'edit' && (
-          <Button className="pointer-coarse:h-control ml-auto" disabled={!canSubmit} onClick={() => void done()}>
-            Done
-          </Button>
-        )}
-        {phase === 'review' && review?.confidence === 'high' && ready.length > 0 && ready.length === kept.length && (
-          <Button className="pointer-coarse:h-control ml-auto" disabled={saving} onClick={() => void confirm()}>
-            {addLabel}
-          </Button>
-        )}
-      </div>
+          {review?.confidence === 'high' && ready.length > 0 && ready.length === kept.length && (
+            <Button className="pointer-coarse:h-control ml-auto" disabled={saving} onClick={() => void confirm()}>
+              {addLabel}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-/** 85dvh from the bottom, but never taller than the viewport below the status bar. */
+/** Full screen. The status-bar inset is padding, so the page behind never peeks through. */
 const PHONE_CAPTURE_STYLE: CSSProperties = {
-  height: 'min(85dvh, calc(100dvh - env(safe-area-inset-top)))',
-  maxHeight: 'calc(100dvh - env(safe-area-inset-top))',
+  height: '100dvh',
+  maxHeight: '100dvh',
+  borderTopWidth: 0,
+  borderRadius: 0,
   // Height follows the viewport; the drawer's height transition would lag behind the keyboard.
   transitionProperty: 'transform, opacity, filter',
 };
 
 function usePhoneCaptureStyle(active: boolean): CSSProperties {
-  const [frame, setFrame] = useState<{ top: number; height: number } | null>(null);
+  const [frame, setFrame] = useState<{ top: number; height: number; pad: number } | null>(null);
   useLayoutEffect(() => {
     if (!active) return;
     const viewport = window.visualViewport;
@@ -321,7 +321,7 @@ function usePhoneCaptureStyle(active: boolean): CSSProperties {
       const layout = probe.offsetHeight || window.innerHeight;
       const safeTop = Number.parseFloat(getComputedStyle(probe).paddingTop) || 0;
       const next = captureSheetFrame(layout, viewport?.height ?? window.innerHeight, viewport?.offsetTop ?? 0, safeTop);
-      const key = next ? `${next.top}:${next.height}` : '';
+      const key = next ? `${next.top}:${next.height}:${next.pad}` : '';
       if (key === last) return;
       last = key;
       setFrame(next);
@@ -344,11 +344,18 @@ function usePhoneCaptureStyle(active: boolean): CSSProperties {
     bottom: 'auto',
     height: `${frame.height}px`,
     maxHeight: `${frame.height}px`,
+    paddingTop: frame.pad,
+    borderTopWidth: 0,
+    borderRadius: 0,
     transitionProperty: 'transform, opacity, filter',
   };
 }
 
-/** The capture sheet: write a note, review proposed tasks, and save nothing until Add. */
+/**
+ * The capture sheet: write a note, review proposed tasks, and save nothing until Add.
+ * On a phone it is a full-screen modal that still slides up from the bottom. A swipe or a
+ * tap outside does not dismiss it; Close does. From 768px up it is the side panel.
+ */
 export function CaptureSheet({
   open,
   onOpenChange,
@@ -379,8 +386,19 @@ export function CaptureSheet({
     );
   }
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="bg-background" style={phoneSheetStyle}>
+    <Drawer
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(next, details) => {
+        // A swipe or a tap on the board must not throw the note away. Close is the dismiss.
+        if (!next && (details.reason === 'swipe' || details.reason === 'outside-press')) {
+          details.cancel();
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
+      <DrawerContent className="rounded-none border-0 bg-background pt-[env(safe-area-inset-top)] data-[swipe-direction=down]:rounded-none data-[swipe-direction=down]:border-t-0" style={phoneSheetStyle}>
         <DrawerTitle className="sr-only">Capture</DrawerTitle>
         {body}
       </DrawerContent>
