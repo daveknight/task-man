@@ -1,5 +1,4 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { captureSheetFrame } from '../src/components/board/capture-sheet-frame';
 import { sheetFillsScreen } from '../src/components/board/task-sheet-frame';
 import { dictationProbe, installDictation, speak } from './dictation-fake';
 import { cliJson, findTask, openBoard, recordDrop, reseed, row, section, showTask, tagNames, titlesIn, TODAY } from './helpers';
@@ -37,13 +36,8 @@ test('a task sheet taller than 75% of the screen fills it, and a shorter one sta
 });
 
 test('the capture sheet keeps the note below the status bar', async ({ page }) => {
-  // iOS leaves the layout viewport full height, shrinks the visual viewport, and pans it.
-  // The sheet has to sit in that visible band, below the status bar and above the keyboard.
-  const panned = captureSheetFrame(852, 500, 180, 59);
-  expect(panned).toEqual({ top: 180, height: 500, pad: 0 });
-  expect(captureSheetFrame(852, 500, 0, 59)).toEqual({ top: 0, height: 500, pad: 59 });
-  expect(captureSheetFrame(852, 852, 0, 59)).toBeNull();
-
+  // The phone sheet stretches to the screen, including the band above the keyboard,
+  // so the board never shows through. The note stays below the status bar.
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, left: 0, bottom: 34, right: 0 } });
   // Home Screen: the full iPhone height, with no browser chrome.

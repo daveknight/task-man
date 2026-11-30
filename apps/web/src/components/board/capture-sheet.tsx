@@ -1,5 +1,5 @@
 import { captureApplyOrder, captureCardReady, chooseCaptureCreate, chooseCaptureTask, repeatLabel, type CaptureCard, type CaptureReview, type ISODate, type Task } from '@app/core';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
@@ -10,7 +10,6 @@ import { paneDate } from '@/lib/day-label';
 import { useCaptureDictation } from '@/lib/use-dictation';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
-import { captureSheetFrame } from './capture-sheet-frame';
 import { WIDE_QUERY } from './surface';
 
 type Phase = 'edit' | 'thinking' | 'review';
@@ -297,59 +296,23 @@ function CaptureBody({
   );
 }
 
-/** Full screen. The status-bar inset is padding, so the page behind never peeks through. */
+/**
+ * Stretch to the fixed containing block. `100dvh` and a measured visual-viewport height both
+ * come up short of that block when the keyboard opens, which leaves a strip of the board
+ * visible between the note and the keys. Height stays `auto` so the top and bottom edges
+ * define it. The slide is still the drawer's transform.
+ */
 const PHONE_CAPTURE_STYLE: CSSProperties = {
-  height: '100dvh',
-  maxHeight: '100dvh',
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  height: 'auto',
+  maxHeight: 'none',
   borderTopWidth: 0,
   borderRadius: 0,
-  // Height follows the viewport; the drawer's height transition would lag behind the keyboard.
   transitionProperty: 'transform, opacity, filter',
 };
-
-function usePhoneCaptureStyle(active: boolean): CSSProperties {
-  const [frame, setFrame] = useState<{ top: number; height: number; pad: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!active) return;
-    const viewport = window.visualViewport;
-    const probe = document.createElement('div');
-    probe.setAttribute('aria-hidden', 'true');
-    probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:100lvh;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
-    document.body.appendChild(probe);
-    let last = '';
-    const update = () => {
-      const layout = probe.offsetHeight || window.innerHeight;
-      const safeTop = Number.parseFloat(getComputedStyle(probe).paddingTop) || 0;
-      const next = captureSheetFrame(layout, viewport?.height ?? window.innerHeight, viewport?.offsetTop ?? 0, safeTop);
-      const key = next ? `${next.top}:${next.height}:${next.pad}` : '';
-      if (key === last) return;
-      last = key;
-      setFrame(next);
-    };
-    update();
-    viewport?.addEventListener('resize', update);
-    viewport?.addEventListener('scroll', update);
-    window.addEventListener('resize', update);
-    return () => {
-      viewport?.removeEventListener('resize', update);
-      viewport?.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-      probe.remove();
-    };
-  }, [active]);
-
-  if (!active || !frame) return PHONE_CAPTURE_STYLE;
-  return {
-    top: `${frame.top}px`,
-    bottom: 'auto',
-    height: `${frame.height}px`,
-    maxHeight: `${frame.height}px`,
-    paddingTop: frame.pad,
-    borderTopWidth: 0,
-    borderRadius: 0,
-    transitionProperty: 'transform, opacity, filter',
-  };
-}
 
 /**
  * The capture sheet: write a note, review proposed tasks, and save nothing until Add.
@@ -372,7 +335,6 @@ export function CaptureSheet({
   onApply: (cards: CaptureCard[]) => Promise<number>;
 }) {
   const wide = useMediaQuery(WIDE_QUERY);
-  const phoneSheetStyle = usePhoneCaptureStyle(!wide && open);
   const close = () => onOpenChange(false);
   const body = open ? <CaptureBody key="open" today={today} tags={tags} tasks={tasks} onClose={close} onApply={onApply} /> : null;
   if (wide) {
@@ -398,7 +360,7 @@ export function CaptureSheet({
         onOpenChange(next);
       }}
     >
-      <DrawerContent className="rounded-none border-0 bg-background pt-[env(safe-area-inset-top)] data-[swipe-direction=down]:rounded-none data-[swipe-direction=down]:border-t-0" style={phoneSheetStyle}>
+      <DrawerContent className="rounded-none border-0 bg-background pt-[env(safe-area-inset-top)] data-[swipe-direction=down]:rounded-none data-[swipe-direction=down]:border-t-0" style={PHONE_CAPTURE_STYLE}>
         <DrawerTitle className="sr-only">Capture</DrawerTitle>
         {body}
       </DrawerContent>
