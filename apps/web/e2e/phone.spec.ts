@@ -174,7 +174,7 @@ test('offline, the swipe buttons and file buttons are disabled', async ({ page, 
   for (let i = 0; i < count; i++) await expect(buttons.nth(i)).toBeDisabled();
   await row(page, 'Buy new watch band').getByText('Buy new watch band').tap();
   const files = page.locator('[data-slot=drawer-content] [data-slot=files]');
-  await expect(files.getByRole('button', { name: 'Add file' })).toBeDisabled();
+  await expect(files.getByRole('button', { name: '+ Add' })).toBeDisabled();
   await expect(files.getByRole('button', { name: 'Camera' })).toHaveCount(0);
   await expect(files.getByRole('button', { name: 'Photo library' })).toHaveCount(0);
   await context.setOffline(false);
@@ -423,10 +423,10 @@ test('the address keeps the task sheet and a preview, and back closes the previe
   await expect(sheet.locator('[data-slot=task-editor]')).toBeVisible();
 });
 
-test('the task sheet has one Add file button', async ({ page }) => {
+test('the task sheet has one attachment + Add link', async ({ page }) => {
   await row(page, 'Buy new watch band').getByText('Buy new watch band').tap();
   const files = page.locator('[data-slot=drawer-content] [data-slot=files]');
-  await expect(files.getByRole('button', { name: 'Add file' })).toHaveCount(1);
+  await expect(files.getByRole('button', { name: '+ Add' })).toHaveCount(1);
   await expect(files.getByRole('button', { name: 'Camera' })).toHaveCount(0);
   await expect(files.getByRole('button', { name: 'Photo library' })).toHaveCount(0);
   await expect(files.getByRole('button', { name: 'Add photo' })).toHaveCount(0);

@@ -37,6 +37,11 @@
   }
 }
 
+/* Action-link text. The same blue as a primary button (`bg-primary` / `--primary`). */
+@utility text-action-link {
+  color: var(--primary);
+}
+
 /* A row arriving in its new list grows open, like the fold it leaves from. */
 @keyframes row-grow {
   from {

@@ -159,9 +159,10 @@ function SubtaskRow({
 }
 
 /**
- * The Subtasks card between a task's dates and its description: a header with the done count and a grey
- * "+ Add" link, then the subtasks in order (tick, rename in place, drag the handle to reorder). Return in
- * the field saves and asks for another. A task in Recently deleted shows its subtasks as they were, unchanged.
+ * The Subtasks card between a task's dates and its description: a header with the done count and a
+ * "+ Add" link in the action-link blue, then the subtasks in order (tick, rename in place, drag the
+ * handle to reorder). Return in the field saves and asks for another. A task in Recently deleted
+ * shows its subtasks as they were, unchanged.
  */
 export function SubtasksCard({ task }: { task: Task }) {
   const actions = useBoardActions();
@@ -214,7 +215,7 @@ export function SubtasksCard({ task }: { task: Task }) {
               data-slot="subtask-add"
               disabled={locked}
               onClick={() => setEditing({ kind: 'new', nonce: Date.now() })}
-              className="inline-flex shrink-0 items-center self-stretch rounded-sm text-body text-muted-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center self-stretch rounded-sm text-body text-action-link underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 disabled:opacity-50"
             >
               <span className="optical-center">+ Add</span>
             </button>

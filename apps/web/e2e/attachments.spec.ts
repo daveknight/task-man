@@ -21,7 +21,7 @@ async function openTask(page: Page, title = TASK) {
 test('files are added on the task sheet and never marked on the row', async ({ page }) => {
   await openTask(page);
   const files = editor(page).locator('[data-slot=files]');
-  await expect(files.getByRole('button', { name: 'Add file' })).toHaveCount(1);
+  await expect(files.getByRole('button', { name: '+ Add' })).toHaveCount(1);
   await expect(files.getByRole('button', { name: 'Add photo' })).toHaveCount(0);
   await expect(files.locator('[data-slot=file-input]')).toHaveCount(1);
   await expect(files.getByText('Attachments')).toBeVisible();
@@ -92,7 +92,7 @@ test('capture has no file picker, and trash keeps files read-only', async ({ pag
   const files = editor(page).locator('[data-slot=files]');
   await expect(files.getByText('Attachments')).toBeVisible();
   await expect(files.getByRole('button', { name: 'Add photo' })).toHaveCount(0);
-  await expect(files.getByRole('button', { name: 'Add file' })).toHaveCount(0);
+  await expect(files.getByRole('button', { name: '+ Add' })).toHaveCount(0);
   await expect(files.locator('input[type=file]')).toHaveCount(0);
 });
 
