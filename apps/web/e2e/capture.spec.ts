@@ -26,7 +26,7 @@ test('capture reviews a create, can drop or cancel it, and saves only on add', a
   await expect(dialog().getByText('Due Fri, Nov 20')).toBeVisible();
   await expect(dialog().getByText('Add a task to pick up dry cleaning, due this Friday.')).toBeVisible();
 
-  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().getByRole('button', { name: 'Close' }).click();
   await expect(dialog()).toHaveCount(0);
   await expect(section(page, 'ready').getByText('Pick up dry cleaning')).toHaveCount(0);
 
@@ -44,7 +44,7 @@ test('capture reviews a create, can drop or cancel it, and saves only on add', a
   await dialog().getByRole('button', { name: 'Done' }).click();
   await dialog().getByRole('button', { name: 'Drop Pick up dry cleaning' }).click();
   await expect(dialog().getByRole('button', { name: /^Add/ })).toHaveCount(0);
-  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().getByRole('button', { name: 'Close' }).click();
   await expect(section(page, 'ready').getByText('Pick up dry cleaning')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Capture' }).click();
@@ -95,7 +95,7 @@ test('capture asks which task and saves nothing until one is picked', async ({ p
   await expect(dialog().getByRole('button', { name: 'Follow up with Dan', exact: true })).toBeVisible();
   await expect(dialog().getByRole('button', { name: 'Follow up with Dan about the deck', exact: true })).toBeVisible();
   await expect(dialog().getByRole('button', { name: 'Update task' })).toHaveCount(0);
-  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().getByRole('button', { name: 'Close' }).click();
   expect(showTask('Follow up with Dan').task.startDate).toBeNull();
   expect(showTask('Follow up with Dan about the deck').task.startDate).toBeNull();
 
@@ -136,7 +136,7 @@ test('capture asks before changing a close task, and can create another instead'
   await dialog().getByRole('button', { name: 'Done' }).click();
   await expect(dialog().getByText('Update its repeat, or create another?')).toBeVisible();
   await expect(dialog().getByRole('button', { name: /^Add|^Update task|^Save/ })).toHaveCount(0);
-  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await dialog().getByRole('button', { name: 'Close' }).click();
   expect(showTask('Take out garbage').task.repeat).toEqual(before);
 
   await page.getByRole('button', { name: 'Capture' }).click();

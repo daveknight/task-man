@@ -40,10 +40,8 @@ test('the capture sheet keeps the note below the status bar', async ({ page }) =
   // iOS leaves the layout viewport full height, shrinks the visual viewport, and pans it.
   // The sheet has to sit in that visible band, below the status bar and above the keyboard.
   const panned = captureSheetFrame(852, 500, 180, 59);
-  expect(panned).not.toBeNull();
-  expect(panned!.top).toBeGreaterThanOrEqual(180 + 59);
-  expect(panned!.top + panned!.height).toBeLessThanOrEqual(180 + 500);
-  expect(panned!.height).toBeGreaterThan(300);
+  expect(panned).toEqual({ top: 180, height: 500, pad: 0 });
+  expect(captureSheetFrame(852, 500, 0, 59)).toEqual({ top: 0, height: 500, pad: 59 });
   expect(captureSheetFrame(852, 852, 0, 59)).toBeNull();
 
   const client = await page.context().newCDPSession(page);
@@ -57,10 +55,11 @@ test('the capture sheet keeps the note below the status bar', async ({ page }) =
   const done = dialog.getByRole('button', { name: 'Done' });
   const box = async (target: Locator) => (await target.boundingBox())!;
 
-  // Keyboard closed: still the 85dvh sheet, and the note clears the status bar.
-  await expect.poll(async () => (await box(dialog)).y).toBeLessThan(180);
+  // Keyboard closed: a full-screen modal, and the note clears the status bar.
+  const viewportHeight = page.viewportSize()!.height;
+  await expect.poll(async () => (await box(dialog)).y).toBeLessThan(8);
   const resting = await box(dialog);
-  expect(resting.y).toBeGreaterThan(100);
+  expect(resting.height).toBeGreaterThan(viewportHeight - 8);
   expect((await box(note)).y).toBeGreaterThanOrEqual(59);
 
   // Keyboard open. The safe area is taller than the drawer's old 6rem gap, which is what
@@ -69,14 +68,18 @@ test('the capture sheet keeps the note below the status bar', async ({ page }) =
   await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: safeTop, left: 0, bottom: 34, right: 0 } });
   await page.setViewportSize({ width: 393, height: 500 });
   const height = page.viewportSize()!.height;
-  await expect.poll(async () => Math.round((await box(dialog)).y)).toBeGreaterThanOrEqual(safeTop - 1);
+  await expect.poll(async () => Math.round((await box(dialog)).y)).toBeLessThan(8);
+  await expect.poll(async () => Math.round((await box(dialog)).height)).toBeGreaterThanOrEqual(height - 8);
   const noteBox = await box(note);
   const helperBox = await box(helper);
   const doneBox = await box(done);
+  const dictateBox = await box(dialog.getByRole('button', { name: 'Dictate', exact: true }));
   expect(noteBox.y).toBeGreaterThanOrEqual(safeTop - 1);
-  expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(helperBox.y + 1);
-  expect(helperBox.y + helperBox.height).toBeLessThanOrEqual(doneBox.y + 1);
-  expect(doneBox.y + doneBox.height).toBeLessThanOrEqual(height + 1);
+  expect(noteBox.y + noteBox.height).toBeLessThanOrEqual(doneBox.y + 1);
+  expect(doneBox.x).toBeGreaterThan(dictateBox.x + dictateBox.width);
+  expect(Math.abs(doneBox.y - dictateBox.y)).toBeLessThan(8);
+  expect(doneBox.y + doneBox.height).toBeLessThanOrEqual(helperBox.y + 1);
+  expect(helperBox.y + helperBox.height).toBeLessThanOrEqual(height + 1);
 });
 
 test('Capture sits beside Add and saves a reviewed task', async ({ page }) => {
@@ -103,15 +106,17 @@ test('phone Capture only opens the sheet, and Dictate writes the note', async ({
   await page.getByRole('button', { name: 'Capture' }).tap();
   const dialog = page.getByRole('dialog', { name: 'Capture' });
   expect((await dictationProbe(page)).starts).toBe(0);
-  const footer = dialog.locator('[data-slot=capture-footer]');
-  await expect(footer.getByRole('button', { name: 'Dictate', exact: true })).toHaveCount(0);
-  await expect(footer.getByRole('button', { name: 'Cancel' })).toBeVisible();
-  await expect(footer.getByRole('button', { name: 'Done' })).toBeVisible();
+  await expect(dialog.locator('[data-slot=capture-footer]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  const actions = dialog.locator('[data-slot=capture-actions]');
+  await expect(actions.getByRole('button', { name: 'Dictate', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Done' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Dictate', exact: true }).tap();
   await speak(page, [{ final: true, text: 'buy milk' }]);
   await expect(dialog.getByRole('textbox', { name: 'Note' })).toHaveValue('buy milk');
   await expect(dialog.getByRole('textbox', { name: 'Note' })).toBeEnabled();
-  await dialog.getByRole('button', { name: 'Cancel' }).tap();
+  await dialog.getByRole('button', { name: 'Close' }).tap();
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (await dictationProbe(page)).aborts).toBeGreaterThan(0);
 });
