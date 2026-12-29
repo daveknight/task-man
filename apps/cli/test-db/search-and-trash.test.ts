@@ -58,6 +58,7 @@ async function search(client: SupabaseClient, query: string, options: { complete
 beforeAll(async () => {
   devId = await devUserId(admin);
   otherId = await ensureUser(OTHER_USER.email, OTHER_USER.password);
+  await admin.from('household_members').delete().eq('user_id', otherId);
   dev = await signedIn(DEV_USER.email, DEV_USER.password);
   other = await signedIn(OTHER_USER.email, OTHER_USER.password);
   await add(devId, 'open plain');

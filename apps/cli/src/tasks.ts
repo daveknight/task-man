@@ -10,6 +10,11 @@ import {
   markNotDone,
   placementFor,
   parseTagList,
+  assignTask,
+  findMemberByName,
+  householdTag,
+  isHouseholdTagName,
+  unshareTask,
   planAddSubtask,
   planChange,
   planDeleteTag,
@@ -48,7 +53,7 @@ import {
   type Task,
   type UpcomingDropDecision,
 } from '@app/core';
-import { applyDuePasses, deleteForever, insertTask, loadSnapshot, purgeTrash, searchTasks, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type Snapshot } from '@app/data';
+import { addKid, applyDuePasses, deleteForever, insertTask, loadSnapshot, purgeTrash, searchTasks, writeAssignee, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type Snapshot } from '@app/data';
 import { dueForRepeat, hasRepeatFlags, repeatFromFlags, startForOffset, type RepeatFlags } from './repeat-flags.ts';
 
 export interface Context {
@@ -136,6 +141,7 @@ export interface AddOptions {
   /** `--tags a,b`: names, comma separated. Tags that don't exist yet are created. */
   tags?: string;
   repeat?: RepeatFlags;
+  assign?: string;
 }
 
 function parseStatus(value: string): Status {
@@ -181,13 +187,28 @@ export async function addTask(ctx: Context, title: string, options: AddOptions):
     task.subtasks = applySubtaskChange(task.subtasks, change);
   }
   if (options.tags !== undefined) {
-    const plan = planTaskTags(snapshot.tags, [], parseTagList(options.tags), () => crypto.randomUUID());
+    const names = parseTagList(options.tags);
+    const share = names.some((name) => isHouseholdTagName(name));
+    const personal = names.filter((name) => !isHouseholdTagName(name));
+    const plan = planTaskTags(snapshot.tags.filter((tag) => !isHouseholdTagName(tag.name)), [], personal, () => crypto.randomUUID());
     for (const create of plan.creates) await writeTagChange(ctx.scope, create);
     task.tags = plan.tags;
+    if (share && snapshot.household.householdId) task = { ...task, householdId: snapshot.household.householdId, tags: [...(task.tags ?? []), householdTag(snapshot.household.householdId)] };
   }
+  if (options.assign !== undefined) task = applyAssign(snapshot, task, options.assign);
   const positions = planNewTask(snapshot.tasks, snapshot.positions, task, ctx.today);
   const saved = await insertTask(ctx.scope, task, positions);
+  if (options.assign !== undefined) await writeAssignee(ctx.scope, saved.id, saved.assigneeId ?? null);
   return changed(saved, ctx.today);
+}
+
+function applyAssign(snapshot: Snapshot, task: Task, assign: string): Task {
+  const householdId = snapshot.household.householdId;
+  if (!householdId) throw new Error('No household');
+  if (assign === 'none' || assign === '') return task.householdId ? assignTask(task, householdId, null) : task;
+  const member = findMemberByName(snapshot.household.members, assign);
+  if (!member) throw new Error(`No household member named "${assign}"`);
+  return assignTask(task, householdId, member.id);
 }
 
 export interface EditOptions {
@@ -202,6 +223,7 @@ export interface EditOptions {
   /** `--tags a,b` sets the task's tags to exactly these (`--tags ""` clears them). Tags that don't exist yet are created. */
   tags?: string;
   repeat?: RepeatFlags;
+  assign?: string;
 }
 
 /**
@@ -331,11 +353,25 @@ export async function editTask(ctx: Context, ref: string, options: EditOptions):
   if (!after.dueDate) after.expiresAfterDue = false;
   const subtaskChanges = hasSubtaskEdits(options.subtasks) ? planSubtaskEdits(before.subtasks, options.subtasks!) : [];
   if (subtaskChanges.length > 0 && before.deletedAt) throw new Error('Subtasks of a task in Recently deleted can\'t be changed; restore it first');
-  const tagPlan = options.tags === undefined ? null : planTaskTags(snapshot.tags, before.tags, parseTagList(options.tags), () => crypto.randomUUID());
+  const names = options.tags === undefined ? null : parseTagList(options.tags);
+  const share = names?.some((name) => isHouseholdTagName(name)) ?? false;
+  const personalNames = names?.filter((name) => !isHouseholdTagName(name));
+  const personalCatalog = snapshot.tags.filter((tag) => !isHouseholdTagName(tag.name));
+  const personalCurrent = (before.tags ?? []).filter((tag) => !isHouseholdTagName(tag.name));
+  const tagPlan = personalNames === undefined ? null : planTaskTags(personalCatalog, personalCurrent, personalNames, () => crypto.randomUUID());
   if (tagPlan && before.deletedAt && (tagPlan.attach.length > 0 || tagPlan.detach.length > 0)) throw new Error('Tags of a task in Recently deleted can\'t be changed; restore it first');
+  if (options.assign !== undefined) after = applyAssign(snapshot, after, options.assign);
+  else if (names && share && snapshot.household.householdId) after = { ...after, householdId: snapshot.household.householdId };
+  else if (names && !share && before.householdId) after = unshareTask(after);
   const result = await commit(ctx, snapshot, before, after, undefined, note);
-  if (subtaskChanges.length === 0 && !tagPlan) return result;
+  if (options.assign !== undefined) await writeAssignee(ctx.scope, before.id, after.assigneeId ?? null);
+  if (subtaskChanges.length === 0 && !tagPlan && names === null) return result;
   for (const change of subtaskChanges) await writeSubtaskChange(ctx.scope, before.id, change);
+  if (names && snapshot.household.householdId) {
+    const tag = householdTag(snapshot.household.householdId);
+    if (share && !before.householdId) await writeTaskTagChange(ctx.scope, before.id, { kind: 'attach', tag });
+    if (!share && before.householdId) await writeTaskTagChange(ctx.scope, before.id, { kind: 'detach', tagId: tag.id });
+  }
   if (tagPlan) {
     for (const create of tagPlan.creates) await writeTagChange(ctx.scope, create);
     for (const tagId of tagPlan.detach) await writeTaskTagChange(ctx.scope, before.id, { kind: 'detach', tagId });
@@ -344,7 +380,9 @@ export async function editTask(ctx: Context, ref: string, options: EditOptions):
   const next = {
     ...result.task,
     ...(subtaskChanges.length > 0 ? { subtasks: subtaskChanges.reduce((list, change) => applySubtaskChange(list, change), sortSubtasks(before.subtasks)) } : {}),
-    ...(tagPlan ? { tags: tagPlan.tags } : {}),
+    ...(tagPlan ? { tags: [...tagPlan.tags, ...(after.householdId && snapshot.household.householdId ? [householdTag(snapshot.household.householdId)] : [])] } : {}),
+    householdId: after.householdId ?? null,
+    assigneeId: after.assigneeId ?? null,
   };
   Object.assign(snapshot, { tasks: snapshot.tasks.map((t) => (t.id === next.id ? next : t)) });
   return changed(next, ctx.today, note);
@@ -607,6 +645,7 @@ export async function listTags(ctx: Context): Promise<TagListing[]> {
 export async function renameTag(ctx: Context, ref: string, name: string): Promise<{ tag: Tag; from: string }> {
   const snapshot = await loadReady(ctx);
   const tag = findTag(snapshot.tags, ref);
+  if (isHouseholdTagName(tag.name)) throw new Error('Household is reserved. It is the tag that shares a task.');
   const change = planRenameTag(snapshot.tags, tag.id, name);
   if (change) await writeTagChange(ctx.scope, change);
   return { tag: change?.kind === 'rename' ? { id: tag.id, name: change.name } : tag, from: tag.name };
@@ -616,6 +655,7 @@ export async function renameTag(ctx: Context, ref: string, name: string): Promis
 export async function deleteTag(ctx: Context, ref: string): Promise<{ tag: Tag; tasks: number }> {
   const snapshot = await loadReady(ctx);
   const tag = findTag(snapshot.tags, ref);
+  if (isHouseholdTagName(tag.name)) throw new Error('Household is reserved. It is the tag that shares a task.');
   await writeTagChange(ctx.scope, planDeleteTag(snapshot.tags, tag.id));
   return { tag, tasks: snapshot.tasks.filter((t) => t.tags?.some((g) => g.id === tag.id)).length };
 }

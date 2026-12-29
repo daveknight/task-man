@@ -125,6 +125,8 @@ const LINE_LABEL: Record<string, string> = {
   subtask: 'Subtask',
   tag: 'Tag',
   file: 'File',
+  household: 'Household',
+  assignee: 'Assignee',
 };
 
 function compareOccurrences(a: { completedAt: string; id: string }, b: { completedAt: string; id: string }): number {
@@ -335,6 +337,16 @@ function phraseFor(record: ActivityRecord): { verb: string; detail: string } {
       return linkPhrase(record.before, record.after, 'name', 'added a tag', 'removed a tag');
     case 'file':
       return linkPhrase(record.before, record.after, 'filename', 'added a file', 'removed a file');
+    case 'household':
+      return {
+        verb: record.after ? 'shared the task with the household' : 'stopped sharing the task',
+        detail: `${record.before ? 'Household' : 'Not shared'}${ARROW}${record.after ? 'Household' : 'Not shared'}`,
+      };
+    case 'assignee':
+      return {
+        verb: record.after ? 'assigned the task' : 'left the task unclaimed',
+        detail: joinValues(textOf(record.before, 'Unclaimed'), textOf(record.after, 'Unclaimed'), true, true),
+      };
     default:
       return { verb: 'changed the task', detail: '' };
   }

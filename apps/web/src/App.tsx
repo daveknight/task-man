@@ -1,4 +1,4 @@
-import { APP_NAME, buildBoard, buildCompletedLog, type Task } from '@app/core';
+import { APP_NAME, buildBoard, buildCompletedLog, onPersonalBoard, onPersonalTrash, type Task } from '@app/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './auth/auth-gate.tsx';
 import { OverlayHistoryProvider } from './lib/use-overlay-history.tsx';
@@ -122,12 +122,17 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   }, [paneOpen, closeTask]);
 
   const data = snapshot.data;
+  const boardTasks = useMemo(() => {
+    if (!data) return [];
+    if (view === 'trash') return data.tasks.filter((task) => onPersonalTrash(task, data.household));
+    return data.tasks.filter((task) => onPersonalBoard(task, data.household));
+  }, [data, view]);
   const board = useMemo(
-    () => (data ? buildBoard(data.tasks, data.positions, today, view === 'trash' ? { showTrash: true } : { showCompleted }) : null),
-    [data, today, view, showCompleted],
+    () => (data ? buildBoard(boardTasks, data.positions, today, view === 'trash' ? { showTrash: true } : { showCompleted }) : null),
+    [data, boardTasks, today, view, showCompleted],
   );
   const shown = useMemo(() => (board && view === 'trash' ? { ...board, sections: board.sections.filter((s) => s.id === 'trash') } : board), [board, view]);
-  const log = useMemo(() => (data ? buildCompletedLog(data.tasks, data.completions, today) : null), [data, today]);
+  const log = useMemo(() => (data ? buildCompletedLog(data.tasks.filter((task) => onPersonalBoard(task, data.household) || (!!task.completedAt && onPersonalTrash(task, data.household))), data.completions, today) : null), [data, today]);
   const selected = data?.tasks.find((t) => t.id === taskId) ?? null;
 
   // A link can name a task the signed-in user no longer has. Wait until this visit has

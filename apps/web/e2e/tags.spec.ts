@@ -100,12 +100,12 @@ test('rename changes the tag on every task', async ({ page }) => {
   await tagRow(page, target).getByRole('button', { name: `Manage ${target}` }).click();
   await page.getByRole('menuitem', { name: 'Rename' }).click();
   const input = picker(page).getByRole('textbox', { name: `Rename ${target}` });
-  await input.fill('household');
+  await input.fill('chores');
   await input.press('Enter');
-  await expect.poll(() => tagList().some((t) => t.name === 'household')).toBe(true);
+  await expect.poll(() => tagList().some((t) => t.name === 'chores')).toBe(true);
   expect(tagList().some((t) => t.name === target)).toBe(false);
-  expect(tagNames(MANY)).toContain('household');
-  await expect(editor(page).locator('[data-field=Tags] [data-slot=tag-chip]').first()).toHaveText('household');
+  expect(tagNames(MANY)).toContain('chores');
+  await expect(editor(page).locator('[data-field=Tags] [data-slot=tag-chip]').first()).toHaveText('chores');
 });
 
 test('rename refuses a name another tag has', async ({ page }) => {

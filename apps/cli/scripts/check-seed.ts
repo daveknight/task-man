@@ -66,7 +66,7 @@ for (const today of days) {
     if (JSON.stringify(got) !== JSON.stringify(wanted)) fail(`"${task.title}": expected tags ${JSON.stringify(wanted)}, got ${JSON.stringify(got)}`);
   }
   const listed = cli('tags') as { name: string; count: number }[];
-  const catalog = [...new Set([...(file.tags ?? []), ...file.tasks.flatMap((t) => t.tags ?? [])])].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  const catalog = [...new Set(['Household', ...(file.tags ?? []), ...file.tasks.flatMap((t) => t.tags ?? [])])].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   if (JSON.stringify(listed.map((t) => t.name)) !== JSON.stringify(catalog)) fail(`expected tags ${JSON.stringify(catalog)}, got ${JSON.stringify(listed.map((t) => t.name))}`);
   for (const { name, count } of listed) {
     const expected = file.tasks.filter((t) => !t.completed && !t.deleted && t.tags?.includes(name)).length;

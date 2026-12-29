@@ -29,6 +29,7 @@ import { DatePicker } from './preset-panel';
 import { RepeatField } from './repeat-picker';
 import { FilesCard } from './files-card';
 import { SubtasksCard } from './subtasks-card';
+import { AssigneeField } from './assignee-field';
 import { TagsField } from './tag-picker';
 import { PresetPopover } from './task-row';
 import { WIDE_QUERY } from './surface';
@@ -341,6 +342,7 @@ export function TaskEditor({ task, today, onClose, sheet = false }: { task: Task
           </label>
         ) : null}
         <RepeatField task={task} today={today} />
+        <AssigneeField task={task} />
         <TagsField task={task} />
       </RowList>
 

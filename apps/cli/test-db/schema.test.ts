@@ -9,7 +9,8 @@ import { connection, DEV_USER } from '../src/config.ts';
 import { adminClient, devUserId } from '../src/db.ts';
 
 const OTHER_USER = { email: 'other-user@example.com', password: 'other-password' };
-const TABLES = ['tasks', 'task_positions', 'subtasks', 'tags', 'task_tags', 'task_completions', 'task_activities', 'tombstones', 'attachments', 'file_deletions'];
+const TABLES = ['tasks', 'task_positions', 'subtasks', 'tags', 'task_tags', 'task_completions', 'task_activities', 'tombstones', 'attachments', 'file_deletions', 'households', 'household_members'];
+const USER_ID_TABLES = ['tasks', 'task_positions', 'subtasks', 'tags', 'task_tags', 'task_completions', 'task_activities', 'tombstones', 'attachments', 'file_deletions'];
 
 const conn = connection();
 const admin = adminClient();
@@ -46,6 +47,7 @@ async function addTask(client: SupabaseClient, fields: Record<string, unknown> =
 beforeAll(async () => {
   devId = await devUserId(admin);
   otherId = await ensureUser(OTHER_USER.email, OTHER_USER.password);
+  await admin.from('household_members').delete().eq('user_id', otherId);
   dev = await signedIn(DEV_USER.email, DEV_USER.password);
   other = await signedIn(OTHER_USER.email, OTHER_USER.password);
 });
@@ -71,8 +73,8 @@ describe('schema shape', () => {
     const rows = await sql<{ table_name: string; column_default: string | null }[]>`
       select table_name, column_default from information_schema.columns
       where table_schema = 'public' and column_name = 'user_id'`;
-    expect(rows.map((r) => r.table_name).sort()).toEqual([...TABLES].sort());
-    for (const row of rows) expect(row.column_default).toBe('auth.uid()');
+    expect(rows.map((r) => r.table_name).sort()).toEqual([...USER_ID_TABLES, 'household_members'].sort());
+    for (const row of rows.filter((r) => USER_ID_TABLES.includes(r.table_name))) expect(row.column_default).toBe('auth.uid()');
   });
 
   it('stores sort keys with byte-wise ("C") collation', async () => {

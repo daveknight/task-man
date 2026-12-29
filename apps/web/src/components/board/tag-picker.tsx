@@ -1,4 +1,4 @@
-import { checkTagName, findTagByName, normalizeTagName, sortTags, tagsMatching, type Tag, type Task } from '@app/core';
+import { checkTagName, findTagByName, isHouseholdTag, normalizeTagName, sortTags, tagsMatching, type Tag, type Task } from '@app/core';
 import { useRef, useState } from 'react';
 import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
@@ -98,7 +98,7 @@ function TagDelete({ tag, uses, onDone }: { tag: Tag; uses: number; onDone: () =
   );
 }
 
-function TagRow({ tag, attached, onToggle, onManage }: { tag: Tag; attached: boolean; onToggle: () => void; onManage: (kind: 'rename' | 'delete') => void }) {
+function TagRow({ tag, attached, reserved, onToggle, onManage }: { tag: Tag; attached: boolean; reserved?: boolean; onToggle: () => void; onManage: (kind: 'rename' | 'delete') => void }) {
   return (
     <div className="group/tag flex items-center rounded-lg has-data-selected:bg-muted" data-slot="tag-row">
       <CommandItem
@@ -111,7 +111,7 @@ function TagRow({ tag, attached, onToggle, onManage }: { tag: Tag; attached: boo
       >
         <span className="optical-center min-w-0 truncate">{tag.name}</span>
       </CommandItem>
-      <DropdownMenu>
+      {!reserved && <DropdownMenu>
         <DropdownMenuTrigger
           render={<Button variant="ghost" size="icon-sm" aria-label={`Manage ${tag.name}`} data-slot="tag-manage" className="mr-1 text-muted-foreground" />}
         >
@@ -124,7 +124,7 @@ function TagRow({ tag, attached, onToggle, onManage }: { tag: Tag; attached: boo
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
     </div>
   );
 }
@@ -137,6 +137,7 @@ export function TagPicker({ task, className }: { task: Task; className?: string 
   const actions = useBoardActions();
   const snapshot = useSnapshot().data;
   const catalog = sortTags(snapshot?.tags ?? []);
+  const householdId = snapshot?.household.householdId ?? null;
   const [text, setText] = useState('');
   const [managing, setManaging] = useState<Managing>(null);
   const attached = new Set((task.tags ?? []).map((t) => t.id));
@@ -167,6 +168,7 @@ export function TagPicker({ task, className }: { task: Task; className?: string 
               key={tag.id}
               tag={tag}
               attached={attached.has(tag.id)}
+              reserved={isHouseholdTag(tag, householdId)}
               onToggle={() => void actions?.setTag(task, tag, !attached.has(tag.id))}
               onManage={(kind) => setManaging({ kind, id: tag.id })}
             />

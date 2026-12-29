@@ -28,6 +28,7 @@ export function checkTagName(name: string, tags: readonly Tag[], selfId?: string
   if (normalized === null) return { ok: false, reason: 'empty', message: 'Tag name is required' };
   if ([...normalized].length > TAG_NAME_MAX) return { ok: false, reason: 'too_long', message: `Tag names are at most ${TAG_NAME_MAX} characters` };
   if (normalized.includes(',')) return { ok: false, reason: 'comma', message: "Tag names can't contain commas" };
+  if (normalized.toLowerCase() === 'household') return { ok: false, reason: 'duplicate', message: 'Household is reserved. It is the tag that shares a task.' };
   const taken = tags.find((t) => t.id !== selfId && tagKey(t.name) === tagKey(normalized));
   if (taken) return { ok: false, reason: 'duplicate', message: `A tag named “${taken.name}” already exists` };
   return { ok: true, name: normalized };

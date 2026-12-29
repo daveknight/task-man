@@ -83,6 +83,12 @@ export interface Task {
   tags?: Tag[];
   /** How the next occurrence is chosen. Null when the task doesn't repeat. */
   repeat?: RepeatRule | null;
+  /** The login that owns the row. Unshared tasks are visible only to this person. */
+  ownerId?: string;
+  /** Set when the task has the Household tag. That tag is what shares it. */
+  householdId?: string | null;
+  /** A household member, or empty when nobody has taken it. */
+  assigneeId?: string | null;
 }
 
 export type Section = 'in_progress' | 'waiting' | 'ready' | 'upcoming' | 'completed' | 'trash';

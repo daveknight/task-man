@@ -19,14 +19,19 @@ export interface TaskRow {
   deleted_on: ISODate | null;
   created_at: string;
   updated_at?: string;
+  household_id?: string | null;
+  assignee_id?: string | null;
 }
 
 export const TASK_COLUMNS =
-  'id,user_id,title,description,status,flagged,start_date,hide_until,due_date,expires_after_due,repeat,completed_at,completed_on,deleted_at,deleted_on,created_at,updated_at';
+  'id,user_id,title,description,status,flagged,start_date,hide_until,due_date,expires_after_due,repeat,completed_at,completed_on,deleted_at,deleted_on,created_at,updated_at,household_id,assignee_id';
 
 export function taskFromRow(row: TaskRow): Task {
   return {
     id: row.id,
+    ownerId: row.user_id,
+    householdId: row.household_id ?? null,
+    assigneeId: row.assignee_id ?? null,
     title: row.title,
     description: row.description,
     status: row.status,
@@ -63,6 +68,8 @@ const COLUMN: Record<EditableField, keyof TaskRow> = {
   completedOn: 'completed_on',
   deletedAt: 'deleted_at',
   deletedOn: 'deleted_on',
+  householdId: 'household_id',
+  assigneeId: 'assignee_id',
 };
 
 /** Column names for a patch of changed fields. */
@@ -94,6 +101,8 @@ export function rowForInsert(task: Task, userId: string): Omit<TaskRow, 'created
     completed_on: task.completedOn ?? null,
     deleted_at: task.deletedAt ?? null,
     deleted_on: task.deletedOn ?? null,
+    household_id: task.householdId ?? null,
+    assignee_id: task.assigneeId ?? null,
   };
 }
 

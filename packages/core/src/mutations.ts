@@ -9,7 +9,7 @@ import { sameRepeat } from './repeat.ts';
 import { validateTask } from './validate.ts';
 
 /** The fields a client may write. Everything else is set by the database or derived. */
-export const EDITABLE_FIELDS = ['title', 'description', 'status', 'flagged', 'startDate', 'hideUntil', 'dueDate', 'expiresAfterDue', 'repeat', 'completedAt', 'completedOn', 'deletedAt', 'deletedOn'] as const;
+export const EDITABLE_FIELDS = ['title', 'description', 'status', 'flagged', 'startDate', 'hideUntil', 'dueDate', 'expiresAfterDue', 'repeat', 'completedAt', 'completedOn', 'deletedAt', 'deletedOn', 'householdId', 'assigneeId'] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type TaskPatch = Partial<Pick<Task, EditableField>>;
 
