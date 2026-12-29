@@ -1,6 +1,6 @@
 import { localDate } from './dates.ts';
 import { repeatLabel } from './repeat-label.ts';
-import { planOccurrence, planUndoOccurrence, type OccurrenceRecord } from './repeat.ts';
+import { activeOccurrences, planOccurrence, planUndoOccurrence, type OccurrenceRecord } from './repeat.ts';
 import { sectionFor } from './sections.ts';
 import type { ISODate, RepeatRule, Section, Status, Task } from './types.ts';
 
@@ -59,11 +59,13 @@ interface HistoryBase {
 
 /** One completion or skip. Oldest first when listed alone, and undo stays on the latest of these only. */
 export interface OccurrenceHistoryEntry extends HistoryBase {
-  action: 'completed' | 'skipped';
-  /** Stored kind. `done` finished that occurrence; `skip` moved past it. */
-  kind: 'done' | 'skip';
+  action: 'completed' | 'skipped' | 'passed';
+  /** Stored kind. `done` finished that occurrence; `skip` moved past it; `pass` expired after the due date. */
+  kind: 'done' | 'skip' | 'pass';
   /** The word the history view shows. */
-  label: 'Done' | 'Skipped';
+  label: 'Done' | 'Skipped' | 'Passed';
+  /** Set when a pass was undone. The pass stays on the timeline. */
+  undoneAt: string | null;
   /** The occurrence's due date. A task can record each due date only once. */
   occurrenceDue: ISODate;
   /** The local day the completion or skip was recorded. */
@@ -93,7 +95,7 @@ export interface FieldHistoryEntry extends HistoryBase {
 export type TaskHistoryEntry = OccurrenceHistoryEntry | FieldHistoryEntry;
 
 export function isOccurrenceHistory(entry: TaskHistoryEntry): entry is OccurrenceHistoryEntry {
-  return entry.action === 'completed' || entry.action === 'skipped';
+  return entry.action === 'completed' || entry.action === 'skipped' || entry.action === 'passed';
 }
 
 /** One card. Field rows that share a batch are one card; each occurrence is its own. Oldest first. */
@@ -113,6 +115,7 @@ const LINE_LABEL: Record<string, string> = {
   title: 'Title',
   description: 'Content',
   dueDate: 'Time',
+  expiresAfterDue: 'Expires after due date',
   startDate: 'Start date',
   hideUntil: 'Hide until',
   repeat: 'Repeat',
@@ -146,6 +149,7 @@ function taskAtRecord(record: OccurrenceRecord): Task {
     startDate: snap.startDate,
     hideUntil: snap.hideUntil,
     dueDate: snap.dueDate,
+    expiresAfterDue: !!snap.expiresAfterDue,
     completedAt: snap.completedAt,
     completedOn: snap.completedOn,
     deletedAt: snap.deletedAt,
@@ -157,6 +161,16 @@ function taskAtRecord(record: OccurrenceRecord): Task {
 }
 
 function effectOf(record: OccurrenceRecord, historyCount: number): TaskHistoryEffect {
+  if (record.kind === 'pass' && !record.snapshot.repeat) {
+    return {
+      outcome: 'end',
+      status: record.snapshot.status,
+      dueDate: record.snapshot.dueDate,
+      startDate: record.snapshot.startDate,
+      hideUntil: record.snapshot.hideUntil,
+      completedOn: record.completedOn,
+    };
+  }
   const planned = planOccurrence({
     id: record.id,
     task: taskAtRecord(record),
@@ -298,6 +312,11 @@ function phraseFor(record: ActivityRecord): { verb: string; detail: string } {
         verb: record.after === true ? 'flagged the task' : 'removed the flag',
         detail: `${record.before === true ? 'Flagged' : 'Not flagged'}${ARROW}${record.after === true ? 'Flagged' : 'Not flagged'}`,
       };
+    case 'expiresAfterDue':
+      return {
+        verb: record.after === true ? 'turned on Expires after due date' : 'turned off Expires after due date',
+        detail: `${record.before === true ? 'On' : 'Off'}${ARROW}${record.after === true ? 'On' : 'Off'}`,
+      };
     case 'status':
       return { verb: 'moved the task', detail: sectionName(record.before, record.at) && sectionName(record.after, record.at) ? joinValues(sectionName(record.before, record.at)!, sectionName(record.after, record.at)!, true, true) : '' };
     case 'completed':
@@ -379,19 +398,25 @@ export function taskHistory(
   activities: readonly ActivityRecord[] = [],
 ): TaskHistoryEntry[] {
   const mine = records.filter((record) => record.taskId === task.id).sort(compareOccurrences);
-  const occurrences: OccurrenceHistoryEntry[] = mine.map((record, index) => ({
-    id: record.id,
-    taskId: record.taskId,
-    at: record.completedAt,
-    kind: record.kind,
-    action: record.kind === 'skip' ? 'skipped' : 'completed',
-    label: record.kind === 'skip' ? 'Skipped' : 'Done',
-    occurrenceDue: record.occurrenceDue,
-    completedOn: record.completedOn,
-    completedAt: record.completedAt,
-    effect: effectOf(record, index),
-    undoable: index === mine.length - 1 && canUndo(task, record, index, sortKey),
-  }));
+  const active = activeOccurrences(mine);
+  const latestActive = active.at(-1);
+  const occurrences: OccurrenceHistoryEntry[] = mine.map((record) => {
+    const historyCount = active.filter((row) => compareOccurrences(row, record) < 0).length;
+    return {
+      id: record.id,
+      taskId: record.taskId,
+      at: record.completedAt,
+      kind: record.kind,
+      action: record.kind === 'skip' ? 'skipped' : record.kind === 'pass' ? 'passed' : 'completed',
+      label: record.kind === 'skip' ? 'Skipped' : record.kind === 'pass' ? 'Passed' : 'Done',
+      occurrenceDue: record.occurrenceDue,
+      completedOn: record.completedOn,
+      completedAt: record.completedAt,
+      undoneAt: record.undoneAt ?? null,
+      effect: effectOf(record, historyCount),
+      undoable: !record.undoneAt && latestActive?.id === record.id && canUndo(task, record, active.length - 1, sortKey),
+    };
+  });
   const fields = activities.filter((record) => record.taskId === task.id).map(fieldEntry);
   return [...occurrences, ...fields].sort((a, b) => compareTimeline(rank(a), rank(b)));
 }
@@ -421,7 +446,7 @@ function toCard(entries: TaskHistoryEntry[]): HistoryCard {
     return {
       id: first.id,
       at: first.at,
-      verb: first.kind === 'skip' ? 'skipped an occurrence' : 'completed an occurrence',
+      verb: first.kind === 'skip' ? 'skipped an occurrence' : first.kind === 'pass' ? (first.undoneAt ? 'passed an occurrence, then undone' : 'passed an occurrence') : 'completed an occurrence',
       lines: [],
       undoable: first.undoable,
       occurrence: first,

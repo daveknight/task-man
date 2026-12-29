@@ -83,6 +83,7 @@ interface UpdateInput {
   description?: string;
   status?: 'open' | 'in_progress' | 'waiting';
   flagged?: boolean;
+  expiresAfterDue?: boolean;
   start?: string;
   due?: string;
   hideUntil?: string;
@@ -102,6 +103,7 @@ async function applyUpdate(scope: Scope, input: UpdateInput): Promise<Changed> {
     input.title !== undefined ||
     input.description !== undefined ||
     input.flagged !== undefined ||
+    input.expiresAfterDue !== undefined ||
     input.start !== undefined ||
     input.due !== undefined ||
     (input.hideUntil !== undefined && !statusTakesHideUntil) ||
@@ -121,6 +123,7 @@ async function applyUpdate(scope: Scope, input: UpdateInput): Promise<Changed> {
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.flagged !== undefined ? { flag: input.flagged } : {}),
+    ...(input.expiresAfterDue !== undefined ? { expiresAfterDue: input.expiresAfterDue } : {}),
     ...(input.start !== undefined ? { start: input.start } : {}),
     ...(input.due !== undefined ? { due: input.due } : {}),
     ...(input.hideUntil !== undefined && !statusTakesHideUntil ? { hideUntil: input.hideUntil } : {}),
@@ -255,7 +258,7 @@ export function createTaskServer(scope: Scope): McpServer {
     'history',
     {
       title: 'Task history',
-      description: 'One task\'s history, oldest first: field changes, plus each Done and Skipped occurrence. A field change has no undo. The latest occurrence says whether it can still be undone.',
+      description: 'One task\'s history, oldest first: field changes, plus each Done, Skipped and Passed occurrence. A field change has no undo. The latest occurrence says whether it can still be undone.',
       inputSchema: z.object({ task: z.string().describe(TASK), today: date.optional() }),
       annotations: readOnly,
     },
@@ -272,6 +275,7 @@ export function createTaskServer(scope: Scope): McpServer {
         description: z.string().optional(),
         status: z.enum(['open', 'in_progress', 'waiting']).optional().describe('Defaults to open.'),
         flagged: z.boolean().optional(),
+        expiresAfterDue: z.boolean().optional().describe('Expires after due date. Needs a due date. Off by default.'),
         start: date.optional().describe('Only for an Open task.'),
         due: date.optional(),
         hideUntil: date.optional().describe('Only with status waiting. none, or leaving it out, is Don\'t hide.'),
@@ -292,6 +296,7 @@ export function createTaskServer(scope: Scope): McpServer {
           ...(input.due !== undefined ? { due: input.due } : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),
           ...(input.flagged ? { flag: true } : {}),
+          ...(input.expiresAfterDue ? { expiresAfterDue: true } : {}),
           ...(input.subtasks ? { subtasks: input.subtasks } : {}),
           ...(input.tags !== undefined ? { tags: tagsFlag(input.tags) } : {}),
           ...(rule ? { repeat: rule } : {}),
@@ -304,13 +309,14 @@ export function createTaskServer(scope: Scope): McpServer {
     'update_task',
     {
       title: 'Update a task',
-      description: 'Change title, description, status, flag, start, due, Hide until, repeat, tags, or subtasks. Only the fields you send are changed. Status changes clear the dates that no longer apply: going into Waiting or In Progress clears the start date, and leaving Waiting clears Hide until. Going into Waiting uses hideUntil (none, or leaving it out, is Don\'t hide). Tags replace the whole set. Start dates only apply to Ready and Upcoming tasks. Hide until only applies to Waiting tasks.',
+      description: 'Change title, description, status, flag, Expires after due date, start, due, Hide until, repeat, tags, or subtasks. Only the fields you send are changed. Status changes clear the dates that no longer apply: going into Waiting or In Progress clears the start date, and leaving Waiting clears Hide until. Going into Waiting uses hideUntil (none, or leaving it out, is Don\'t hide). Tags replace the whole set. Start dates only apply to Ready and Upcoming tasks. Hide until only applies to Waiting tasks.',
       inputSchema: z.object({
         task: z.string().describe(TASK),
         title: z.string().optional(),
         description: z.string().optional(),
         status: z.enum(['open', 'in_progress', 'waiting']).optional(),
         flagged: z.boolean().optional().describe('true sets the flag. false removes it.'),
+        expiresAfterDue: z.boolean().optional().describe('true turns on Expires after due date. false turns it off. Needs a due date.'),
         start: date.optional(),
         due: date.optional(),
         hideUntil: date.optional().describe('Waiting only. none is Don\'t hide.'),
@@ -358,7 +364,7 @@ export function createTaskServer(scope: Scope): McpServer {
     'undo_task',
     {
       title: 'Undo the latest occurrence',
-      description: 'Undo the latest Done or Skipped occurrence, restoring the dates and subtasks it left behind. It only works while the task has not been edited since. A one-off completed task is marked not done instead.',
+      description: 'Undo the latest Done, Skipped or Passed occurrence, restoring the dates and subtasks it left behind. Undo of a pass also turns Expires after due date off. It only works while the task has not been edited since. A one-off completed task is marked not done instead.',
       inputSchema: z.object({ task: z.string().describe(TASK), today: date.optional() }),
       annotations: { destructiveHint: false, openWorldHint: false },
     },

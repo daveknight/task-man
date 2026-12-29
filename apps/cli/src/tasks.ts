@@ -20,6 +20,7 @@ import {
   planRemoveSubtask,
   planRenameTag,
   planTaskTags,
+  activeOccurrences,
   planOccurrence,
   planUndoOccurrence,
   taskHistory,
@@ -47,7 +48,7 @@ import {
   type Task,
   type UpcomingDropDecision,
 } from '@app/core';
-import { deleteForever, insertTask, loadSnapshot, purgeTrash, searchTasks, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type Snapshot } from '@app/data';
+import { applyDuePasses, deleteForever, insertTask, loadSnapshot, purgeTrash, searchTasks, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type Snapshot } from '@app/data';
 import { dueForRepeat, hasRepeatFlags, repeatFromFlags, startForOffset, type RepeatFlags } from './repeat-flags.ts';
 
 export interface Context {
@@ -108,6 +109,12 @@ export function parseDateFlag(value: string | undefined, today: ISODate): ISODat
   return value === 'none' ? null : resolveDate(value, today);
 }
 
+/** Applies passes that are due on this context's today, then reads the snapshot. */
+async function loadReady(ctx: Context): Promise<Snapshot> {
+  await applyDuePasses(ctx.scope, ctx.today, ctx.now);
+  return loadSnapshot(ctx.scope);
+}
+
 async function commit(ctx: Context, snapshot: Snapshot, before: Task, after: Task, drop?: PositionWrite[], note?: string): Promise<Changed> {
   const plan = planChange(snapshot.tasks, snapshot.positions, before, after, ctx.today, drop);
   await writeChange(ctx.scope, after.id, plan);
@@ -122,6 +129,8 @@ export interface AddOptions {
   due?: string;
   status?: string;
   flag?: boolean;
+  /** `--expires` / `--no-expires`. Only applies when the task has a due date. */
+  expiresAfterDue?: boolean;
   /** Titles of subtasks to create, in order. */
   subtasks?: string[];
   /** `--tags a,b`: names, comma separated. Tags that don't exist yet are created. */
@@ -136,7 +145,7 @@ function parseStatus(value: string): Status {
 }
 
 export async function addTask(ctx: Context, title: string, options: AddOptions): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const status = options.status ? parseStatus(options.status) : 'open';
   const startDate = parseDateFlag(options.start, ctx.today) ?? null;
   const hideUntil = parseDateFlag(options.hideUntil, ctx.today) ?? null;
@@ -160,8 +169,10 @@ export async function addTask(ctx: Context, title: string, options: AddOptions):
     startDate,
     hideUntil,
     dueDate,
+    expiresAfterDue: !!options.expiresAfterDue && !!dueDate,
     repeat,
   };
+  if (options.expiresAfterDue && !dueDate) throw new Error('Expires after due date needs a due date');
   if (repeat && options.start === undefined && options.repeat?.startOffset !== undefined && status === 'open' && task.dueDate) {
     task = { ...task, startDate: startForOffset(task.dueDate, repeat) };
   }
@@ -186,6 +197,7 @@ export interface EditOptions {
   hideUntil?: string;
   due?: string;
   flag?: boolean;
+  expiresAfterDue?: boolean;
   subtasks?: SubtaskEdits;
   /** `--tags a,b` sets the task's tags to exactly these (`--tags ""` clears them). Tags that don't exist yet are created. */
   tags?: string;
@@ -280,13 +292,17 @@ export function planSubtaskEdits(subtasks: readonly Subtask[] | undefined, edits
 
 /** Field edits. A due date before the start moves the start, like the app. */
 export async function editTask(ctx: Context, ref: string, options: EditOptions): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   let after: Task = { ...before };
   let note: string | undefined;
   if (options.title !== undefined) after.title = options.title;
   if (options.description !== undefined) after.description = options.description;
   if (options.flag !== undefined) after.flagged = options.flag;
+  if (options.expiresAfterDue !== undefined) {
+    if (options.expiresAfterDue && !after.dueDate) throw new Error('Expires after due date needs a due date');
+    after.expiresAfterDue = options.expiresAfterDue;
+  }
   const start = parseDateFlag(options.start, ctx.today);
   if (start && before.status !== 'open') throw new Error(START_ONLY_WHEN_READY);
   if (start !== undefined) after.startDate = start;
@@ -312,6 +328,7 @@ export async function editTask(ctx: Context, ref: string, options: EditOptions):
       after = { ...after, startDate: startForOffset(after.dueDate, repeat) };
     }
   }
+  if (!after.dueDate) after.expiresAfterDue = false;
   const subtaskChanges = hasSubtaskEdits(options.subtasks) ? planSubtaskEdits(before.subtasks, options.subtasks!) : [];
   if (subtaskChanges.length > 0 && before.deletedAt) throw new Error('Subtasks of a task in Recently deleted can\'t be changed; restore it first');
   const tagPlan = options.tags === undefined ? null : planTaskTags(snapshot.tags, before.tags, parseTagList(options.tags), () => crypto.randomUUID());
@@ -339,7 +356,7 @@ export async function editTask(ctx: Context, ref: string, options: EditOptions):
  * `changeStatus` clears.
  */
 export async function setStatus(ctx: Context, ref: string, to: string, options: { start?: string; hideUntil?: string } = {}): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   return commit(ctx, snapshot, before, statusChange(before, parseStatus(to), ctx.today, options));
 }
@@ -382,7 +399,7 @@ function presetDate(preset: Preset, date: string | undefined, today: ISODate): I
  * `moveToWaiting` takes the Hide until picker's answer as `--hide-until <date>|none`.
  */
 export async function runAction(ctx: Context, ref: string, action: string, options: { date?: string; start?: string; hideUntil?: string }): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   const actions = actionsFor(before, ctx.today, { recurring: !!before.repeat });
   const [groupId, presetId] = action.split('.');
@@ -427,7 +444,7 @@ export interface MoveOptions {
  * is a drop into Upcoming: the task becomes Open with the `--start` date.
  */
 export async function moveTask(ctx: Context, ref: string, options: MoveOptions): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   if (options.upcoming) return moveToUpcoming(ctx, snapshot, before, options);
   const anchorRef = options.before ?? options.after;
@@ -473,7 +490,7 @@ async function occur(ctx: Context, snapshot: Snapshot, before: Task, kind: 'done
     kind,
     on,
     now: ctx.now,
-    historyCount: history.length,
+    historyCount: activeOccurrences(history).length,
     sortKey: snapshot.positions.get(before.id) ?? null,
     prior: history,
   });
@@ -484,7 +501,7 @@ async function occur(ctx: Context, snapshot: Snapshot, before: Task, kind: 'done
 }
 
 export async function doneTask(ctx: Context, ref: string, on?: string): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   if (before.completedAt) throw new Error(`"${before.title}" is already completed`);
   const day = on ? resolveDate(on, ctx.today) : ctx.today;
@@ -493,22 +510,22 @@ export async function doneTask(ctx: Context, ref: string, on?: string): Promise<
 }
 
 export async function skipTask(ctx: Context, ref: string, on?: string): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   const day = on ? resolveDate(on, ctx.today) : ctx.today;
   return occur(ctx, snapshot, before, 'skip', day);
 }
 
 export async function historyTask(ctx: Context, ref: string) {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const task = findTask(snapshot, ref);
   return taskHistory(task, snapshot.completions, snapshot.positions.get(task.id) ?? null, snapshot.activities);
 }
 
 export async function undoneTask(ctx: Context, ref: string): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
-  const rows = snapshot.completions.filter((c) => c.taskId === before.id);
+  const rows = activeOccurrences(snapshot.completions.filter((c) => c.taskId === before.id));
   const latest = rows.at(-1);
   if (latest) {
     const plan = planUndoOccurrence(before, latest, rows.length - 1, snapshot.positions.get(before.id) ?? null);
@@ -520,7 +537,7 @@ export async function undoneTask(ctx: Context, ref: string): Promise<Changed> {
 }
 
 export async function deleteTask(ctx: Context, ref: string, forever: boolean): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   if (forever) {
     if (!before.deletedAt) throw new Error('Delete forever only works on tasks in Recently deleted; delete it first');
@@ -531,13 +548,13 @@ export async function deleteTask(ctx: Context, ref: string, forever: boolean): P
 }
 
 export async function restoreTask(ctx: Context, ref: string): Promise<Changed> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
   return commit(ctx, snapshot, before, restore(before));
 }
 
 export async function showTask(ctx: Context, ref: string) {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const task = findTask(snapshot, ref);
   const actions = actionsFor(task, ctx.today, { recurring: !!task.repeat });
   return {
@@ -564,6 +581,7 @@ export function findTag(tags: readonly Tag[], ref: string): Tag {
 }
 
 export async function search(ctx: Context, query: string, options: { completed?: boolean; flagged?: boolean; tags?: string[] }) {
+  await applyDuePasses(ctx.scope, ctx.today, ctx.now);
   const tagIds = options.tags?.length ? findTags(await loadSnapshot(ctx.scope), options.tags) : [];
   const tasks = await searchTasks(ctx.scope, query, { completed: options.completed, flagged: options.flagged, tagIds });
   return tasks.map((t) => changed(t, ctx.today));
@@ -581,13 +599,13 @@ export interface TagListing {
 
 /** Every tag with how many tasks still to do have it (not completed, not in Trash). */
 export async function listTags(ctx: Context): Promise<TagListing[]> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   return tagCounts(snapshot.tasks, snapshot.tags).map(({ tag, count }) => ({ id: tag.id, name: tag.name, count }));
 }
 
 /** Renames a tag on every task at once. Fails if the new name is taken by another tag (ignoring case). */
 export async function renameTag(ctx: Context, ref: string, name: string): Promise<{ tag: Tag; from: string }> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const tag = findTag(snapshot.tags, ref);
   const change = planRenameTag(snapshot.tags, tag.id, name);
   if (change) await writeTagChange(ctx.scope, change);
@@ -596,7 +614,7 @@ export async function renameTag(ctx: Context, ref: string, name: string): Promis
 
 /** Deletes a tag and removes it from every task. The tasks stay. */
 export async function deleteTag(ctx: Context, ref: string): Promise<{ tag: Tag; tasks: number }> {
-  const snapshot = await loadSnapshot(ctx.scope);
+  const snapshot = await loadReady(ctx);
   const tag = findTag(snapshot.tags, ref);
   await writeTagChange(ctx.scope, planDeleteTag(snapshot.tags, tag.id));
   return { tag, tasks: snapshot.tasks.filter((t) => t.tags?.some((g) => g.id === tag.id)).length };

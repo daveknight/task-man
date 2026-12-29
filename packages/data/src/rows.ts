@@ -11,6 +11,7 @@ export interface TaskRow {
   start_date: ISODate | null;
   hide_until: ISODate | null;
   due_date: ISODate | null;
+  expires_after_due?: boolean;
   repeat: unknown;
   completed_at: string | null;
   completed_on: ISODate | null;
@@ -21,7 +22,7 @@ export interface TaskRow {
 }
 
 export const TASK_COLUMNS =
-  'id,user_id,title,description,status,flagged,start_date,hide_until,due_date,repeat,completed_at,completed_on,deleted_at,deleted_on,created_at,updated_at';
+  'id,user_id,title,description,status,flagged,start_date,hide_until,due_date,expires_after_due,repeat,completed_at,completed_on,deleted_at,deleted_on,created_at,updated_at';
 
 export function taskFromRow(row: TaskRow): Task {
   return {
@@ -33,6 +34,7 @@ export function taskFromRow(row: TaskRow): Task {
     startDate: row.start_date,
     hideUntil: row.hide_until,
     dueDate: row.due_date,
+    expiresAfterDue: !!row.expires_after_due,
     completedAt: row.completed_at,
     completedOn: row.completed_on,
     deletedAt: row.deleted_at,
@@ -55,6 +57,7 @@ const COLUMN: Record<EditableField, keyof TaskRow> = {
   startDate: 'start_date',
   hideUntil: 'hide_until',
   dueDate: 'due_date',
+  expiresAfterDue: 'expires_after_due',
   repeat: 'repeat',
   completedAt: 'completed_at',
   completedOn: 'completed_on',
@@ -65,7 +68,11 @@ const COLUMN: Record<EditableField, keyof TaskRow> = {
 /** Column names for a patch of changed fields. */
 export function patchToRow(patch: TaskPatch): Partial<TaskRow> {
   const row: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(patch)) row[COLUMN[field as EditableField]] = value ?? (field === 'description' ? '' : null);
+  for (const [field, value] of Object.entries(patch)) {
+    if (field === 'description') row[COLUMN.description] = value ?? '';
+    else if (field === 'flagged' || field === 'expiresAfterDue') row[COLUMN[field]] = !!value;
+    else row[COLUMN[field as EditableField]] = value ?? null;
+  }
   return row as Partial<TaskRow>;
 }
 
@@ -81,6 +88,7 @@ export function rowForInsert(task: Task, userId: string): Omit<TaskRow, 'created
     start_date: task.startDate ?? null,
     hide_until: task.hideUntil ?? null,
     due_date: task.dueDate ?? null,
+    expires_after_due: !!task.expiresAfterDue && !!task.dueDate,
     repeat: task.repeat ?? null,
     completed_at: task.completedAt ?? null,
     completed_on: task.completedOn ?? null,
@@ -141,14 +149,15 @@ export interface CompletionRow {
   id: string;
   task_id: string;
   occurrence_due: ISODate;
-  kind: 'done' | 'skip';
+  kind: 'done' | 'skip' | 'pass';
   completed_on: ISODate;
   completed_at: string;
   snapshot: OccurrenceSnapshot;
+  undone_at?: string | null;
   created_at?: string;
 }
 
-export const COMPLETION_COLUMNS = 'id,task_id,occurrence_due,kind,completed_on,completed_at,snapshot,created_at';
+export const COMPLETION_COLUMNS = 'id,task_id,occurrence_due,kind,completed_on,completed_at,snapshot,undone_at,created_at';
 
 /** A public.task_activities row as PostgREST returns it. */
 export interface ActivityRow {
@@ -190,6 +199,7 @@ export function completionFromRow(row: CompletionRow): OccurrenceRecord {
     completedOn: row.completed_on,
     completedAt: row.completed_at,
     snapshot: row.snapshot,
+    undoneAt: row.undone_at ?? null,
   };
 }
 

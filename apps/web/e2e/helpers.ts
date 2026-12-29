@@ -28,7 +28,12 @@ function stack(): NodeJS.ProcessEnv {
 
 /** Runs the CLI against local Supabase at the pinned day (tsx directly, not through two layers of npm). */
 export function cli(...args: string[]): string {
-  return execFileSync(resolve(root, 'node_modules/.bin/tsx'), ['apps/cli/src/main.ts', ...args, '--today', TODAY], {
+  return cliOn(TODAY, ...args);
+}
+
+/** Same as `cli`, on a chosen day. Passes are applied for that day. */
+export function cliOn(today: string, ...args: string[]): string {
+  return execFileSync(resolve(root, 'node_modules/.bin/tsx'), ['apps/cli/src/main.ts', ...args, '--today', today], {
     cwd: root,
     encoding: 'utf8',
     env: stack(),
@@ -37,6 +42,10 @@ export function cli(...args: string[]): string {
 
 export function cliJson<T = unknown>(...args: string[]): T {
   return JSON.parse(cli(...args, '--json')) as T;
+}
+
+export function cliJsonOn<T = unknown>(today: string, ...args: string[]): T {
+  return JSON.parse(cliOn(today, ...args, '--json')) as T;
 }
 
 export interface CliTask {

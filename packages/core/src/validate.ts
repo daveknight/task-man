@@ -44,6 +44,9 @@ export function validateTask(task: Partial<Task>): ValidationIssue[] {
   if (!!task.deletedAt !== !!task.deletedOn) {
     issues.push({ field: 'deletedOn', message: 'deletedAt and deletedOn must be set together' });
   }
+  if (task.expiresAfterDue && task.dueDate == null) {
+    issues.push({ field: 'expiresAfterDue', message: 'Expires after due date needs a due date' });
+  }
   if (task.repeat != null) {
     for (const problem of validateRepeat(task.repeat)) {
       issues.push({ field: `repeat.${problem.field}`, message: problem.message });

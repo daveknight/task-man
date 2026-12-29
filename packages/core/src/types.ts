@@ -70,6 +70,8 @@ export interface Task {
   /** Waiting's own date: the task is hidden until later until this day. Only Waiting tasks have one, and it may fall after the due date. */
   hideUntil?: ISODate | null;
   dueDate?: ISODate | null;
+  /** When true and a due date is set, the task passes the day after that due date. Off by default. */
+  expiresAfterDue?: boolean;
   completedAt?: string | null;
   completedOn?: ISODate | null;
   deletedAt?: string | null;
