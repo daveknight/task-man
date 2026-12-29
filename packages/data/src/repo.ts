@@ -82,8 +82,24 @@ function fail(what: string, error: { message: string } | null): void {
   if (error) throw new Error(`${what}: ${error.message}`);
 }
 
-/** PostgREST returns at most 1000 rows a request, so a user's subtasks are read a page at a time. */
-const PAGE = 1000;
+/** PostgREST returns at most 1000 rows a request, so every list is read a page at a time. */
+export const PAGE = 1000;
+
+/** Reads every matching row. A failed page throws, so a truncated board or backup is never returned as complete. */
+export async function selectAllPages<T>(
+  what: string,
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    fail(what, error);
+    const chunk = data ?? [];
+    rows.push(...chunk);
+    if (chunk.length < PAGE) break;
+  }
+  return rows;
+}
 
 async function selectSubtasks({ db }: Scope, taskIds?: readonly string[]): Promise<SubtaskRow[]> {
   const rows: SubtaskRow[] = [];
@@ -115,9 +131,10 @@ function withSubtasks(tasks: Task[], rows: readonly SubtaskRow[]): Task[] {
 }
 
 async function selectTags({ db, userId }: Scope): Promise<Tag[]> {
-  const { data, error } = await db.from('tags').select(TAG_COLUMNS).eq('user_id', userId).limit(PAGE).returns<TagRow[]>();
-  fail('select tags', error);
-  return sortTags((data ?? []).map(tagFromRow));
+  const rows = await selectAllPages('select tags', (from, to) =>
+    db.from('tags').select(TAG_COLUMNS).eq('user_id', userId).order('name').order('id').range(from, to).returns<TagRow[]>(),
+  );
+  return sortTags(rows.map(tagFromRow));
 }
 
 async function selectTaskTags({ db, userId }: Scope, taskIds?: readonly string[]): Promise<Pick<TaskTagRow, 'task_id' | 'tag_id' | 'created_at'>[]> {
@@ -208,13 +225,13 @@ export async function loadSnapshot(scope: Scope): Promise<Snapshot> {
   const { db, userId } = scope;
   const household = await loadHousehold(scope);
   const [tasks, positions, tags] = await Promise.all([
-    db.from('tasks').select(TASK_COLUMNS).returns<TaskRow[]>(),
-    db.from('task_positions').select('task_id,sort_key').eq('user_id', userId).eq('view_id', MAIN_VIEW_ID).returns<{ task_id: string; sort_key: string }[]>(),
+    selectAllPages('select tasks', (from, to) => db.from('tasks').select(TASK_COLUMNS).order('id').range(from, to).returns<TaskRow[]>()),
+    selectAllPages('select positions', (from, to) =>
+      db.from('task_positions').select('task_id,sort_key').eq('user_id', userId).eq('view_id', MAIN_VIEW_ID).order('task_id').range(from, to).returns<{ task_id: string; sort_key: string }[]>(),
+    ),
     selectTags(scope),
   ]);
-  fail('select tasks', tasks.error);
-  fail('select positions', positions.error);
-  const visible = (tasks.data ?? []).filter((row) => taskVisible(row, userId, household.householdId));
+  const visible = tasks.filter((row) => taskVisible(row, userId, household.householdId));
   const ids = visible.map((row) => row.id);
   const catalog = household.householdId ? sortTags([...tags, householdTag(household.householdId)]) : tags;
   const [subtasks, links, completions, activities] = await Promise.all([
@@ -225,7 +242,7 @@ export async function loadSnapshot(scope: Scope): Promise<Snapshot> {
   ]);
   return {
     tasks: withTags(withSubtasks(visible.map(taskFromRow), subtasks), links, catalog).map(withHouseholdTag),
-    positions: new Map((positions.data ?? []).map((p) => [p.task_id, p.sort_key])),
+    positions: new Map(positions.map((p) => [p.task_id, p.sort_key])),
     tags: catalog,
     completions: completions.map(completionFromRow),
     activities: activities.map(activityFromRow),
@@ -233,7 +250,7 @@ export async function loadSnapshot(scope: Scope): Promise<Snapshot> {
   };
 }
 
-/** Records one completion or skip, then advances the task (or completes it, when the repeat ends). */
+/** Records one completion or skip, then advances the task (or completes it, when the repeat ends). A retry after a later failure finishes the same write. */
 export async function writeOccurrence(scope: Scope, before: Task, plan: OccurrencePlan): Promise<void> {
   assertValid(plan.task);
   const { db, userId } = scope;
@@ -248,8 +265,20 @@ export async function writeOccurrence(scope: Scope, before: Task, plan: Occurren
     completed_at: record.completedAt,
     snapshot: record.snapshot,
   });
-  if (inserted.error?.code === '23505') throw new Error(OCCURRENCE_ALREADY_RECORDED);
-  fail('record occurrence', inserted.error);
+  if (inserted.error?.code === '23505') {
+    // The completion row is already stored. Finish advancing the task so a retry is not stuck on the unique key.
+    const existing = await db
+      .from('task_completions')
+      .select('id')
+      .eq('task_id', record.taskId)
+      .eq('occurrence_due', record.occurrenceDue)
+      .is('undone_at', null)
+      .maybeSingle();
+    fail('record occurrence', existing.error);
+    if (!existing.data) throw new Error(OCCURRENCE_ALREADY_RECORDED);
+  } else {
+    fail('record occurrence', inserted.error);
+  }
   const patch = taskPatch(before, plan.task);
   if (Object.keys(patch).length > 0) await noteOccurrenceFollowup(scope, before.id);
   try {
@@ -296,15 +325,10 @@ export async function applyDuePasses(scope: Scope, today: ISODate, now: string =
   throw new Error('Too many passes to apply');
 }
 
-/** Puts the task, its subtasks and its position back. A pass stays in history, marked undone. */
+/** Puts the task, its subtasks and its position back, then drops or marks the completion. Restore runs first so a failed restore can still be undone. */
 export async function writeUndoOccurrence(scope: Scope, current: Task, plan: UndoPlan, now: string = new Date().toISOString()): Promise<void> {
   assertValid(plan.task);
-  const { db, userId } = scope;
-  if (plan.markUndone) {
-    fail('undo pass', (await db.from('task_completions').update({ undone_at: now }).eq('id', plan.completionId)).error);
-  } else {
-    fail('undo occurrence', (await db.from('task_completions').delete().eq('id', plan.completionId)).error);
-  }
+  const { db } = scope;
   const patch = taskPatch(current, plan.task);
   if (Object.keys(patch).length > 0) await noteOccurrenceFollowup(scope, plan.task.id);
   try {
@@ -325,6 +349,11 @@ export async function writeUndoOccurrence(scope: Scope, current: Task, plan: Und
       await clearOccurrenceFollowup(scope, plan.task.id);
       throw error;
     }
+  }
+  if (plan.markUndone) {
+    fail('undo pass', (await db.from('task_completions').update({ undone_at: now }).eq('id', plan.completionId)).error);
+  } else {
+    fail('undo occurrence', (await db.from('task_completions').delete().eq('id', plan.completionId)).error);
   }
 }
 

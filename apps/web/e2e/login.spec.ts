@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { expect, test } from '@playwright/test';
+import { reseed } from './helpers';
 
 const DEV = { email: 'dev@example.com', password: 'dev-password' };
 const root = resolve(import.meta.dirname, '../../..');
@@ -47,7 +48,47 @@ test('signing in opens the board, a reload stays signed in, and Sign out returns
   // Signing out in dev also turns auto sign-in off, so a reload shows the login screen rather than signing back in.
   await page.reload();
   await expect(page.getByRole('heading', heading('Sign in'))).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('board-cache'))).toBeNull();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key === 'board-cache' || key.startsWith('board-cache:')))).toEqual([]);
+});
+
+test('a sign-out that is not the menu still hides the previous account from the next sign-in', async ({ page }) => {
+  reseed();
+  const db = admin();
+  const other = { email: `other-login-${Date.now()}@example.com`, password: 'other-password' };
+  const created = await db.auth.admin.createUser({ email: other.email, password: other.password, email_confirm: true });
+  expect(created.error).toBeNull();
+  const otherId = created.data.user!.id;
+  await db.from('household_members').delete().eq('user_id', otherId);
+  const title = `Other account ${Date.now()}`;
+  const task = await db.from('tasks').insert({ user_id: otherId, title }).select('id').single();
+  expect(task.error).toBeNull();
+
+  try {
+    await page.goto('/?autosignin=off&today=2026-11-18');
+    await page.getByRole('textbox', { name: 'Email' }).fill(DEV.email);
+    await page.getByLabel('Password').fill(DEV.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', heading('TaskMan'))).toBeVisible();
+    await expect(page.getByText('Schedule next drum lesson')).toBeVisible();
+    await expect(page.getByText(title)).toHaveCount(0);
+
+    await page.evaluate(() => {
+      localStorage.removeItem('taskman-auth');
+    });
+    await page.reload();
+    await expect(page.getByRole('heading', heading('Sign in'))).toBeVisible();
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key === 'board-cache' || key.startsWith('board-cache:')))).toEqual([]);
+
+    await page.getByRole('textbox', { name: 'Email' }).fill(other.email);
+    await page.getByLabel('Password').fill(other.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', heading('TaskMan'))).toBeVisible();
+    await expect(page.getByText(title)).toBeVisible();
+    await expect(page.getByText('Schedule next drum lesson')).toHaveCount(0);
+  } finally {
+    if (task.data?.id) await db.from('tasks').delete().eq('id', task.data.id);
+    await db.auth.admin.deleteUser(otherId);
+  }
 });
 
 test('Forgot password asks for an email and says a link is on its way, whether or not the address has an account', async ({ page }) => {

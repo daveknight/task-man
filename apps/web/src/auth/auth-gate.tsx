@@ -1,15 +1,25 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { autoSignInAvailable, autoSignInEnabled, sessionFrom, setAutoSignIn, signInAsDevUser, storedSession, supabase, supabaseConfigured, type Session } from '@/supabase';
+import { resetBoardMemory } from '@/data/optimistic';
+import { clearPersistedBoardCache, setBoardCacheUser } from '@/data/persist';
 import { ForgotScreen, LoadingScreen, MIN_PASSWORD_LENGTH, NewPasswordScreen, ResetSentScreen, SignInScreen } from './auth-screens';
 
 type AuthState = { status: 'loading' } | { status: 'signedOut' } | { status: 'recovery' } | { status: 'signedIn'; session: Session };
 
 interface AuthContextValue {
   email: string;
+  userId: string;
   /** Account name. Empty when there isn't one; the history screen says You. */
   name: string;
   signOut: () => Promise<void>;
+}
+
+function forgetBoard(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.clear();
+  clearPersistedBoardCache();
+  setBoardCacheUser(null);
+  resetBoardMemory();
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -64,6 +74,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }
       if (session) {
         const next = sessionFrom(session.user);
+        setBoardCacheUser(next.userId);
         setState((prev) => (prev.status === 'signedIn' && prev.session.userId === next.userId && prev.session.email === next.email && prev.session.name === next.name ? prev : { status: 'signedIn', session: next }));
         return;
       }
@@ -71,6 +82,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         // Offline with an expired token the cached board still opens; it's read-only until the connection is back.
         const stored = storedSession();
         if (stored && !navigator.onLine) {
+          setBoardCacheUser(stored.userId);
           setState({ status: 'signedIn', session: stored });
           return;
         }
@@ -80,10 +92,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
           return;
         }
       }
-      if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') setState({ status: 'signedOut' });
+      if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
+        forgetBoard(queryClient);
+        setState({ status: 'signedOut' });
+      }
     });
     return () => data.subscription.unsubscribe();
-  }, []);
+  }, [queryClient]);
 
   const signOut = useCallback(async () => {
     // In dev, stay signed out until asked, so the real login screen can be seen.
@@ -91,8 +106,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // Offline, revoking on the server fails; the device still has to forget the session.
     const { error: failure } = await supabase.auth.signOut();
     if (failure) await supabase.auth.signOut({ scope: 'local' });
-    queryClient.clear();
-    window.localStorage.removeItem('board-cache');
+    forgetBoard(queryClient);
     setPassword('');
     setScreen('signIn');
   }, [queryClient]);
@@ -134,13 +148,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     recovering.current = false;
     // The link's tokens are in the URL; drop them so a reload doesn't reopen the recovery screen.
     window.history.replaceState(null, '', window.location.pathname);
-    setState({ status: 'signedIn', session: sessionFrom(updated.user) });
+    const next = sessionFrom(updated.user);
+    setBoardCacheUser(next.userId);
+    setState({ status: 'signedIn', session: next });
   };
 
-  const value = useMemo<AuthContextValue | null>(() => (state.status === 'signedIn' ? { email: state.session.email, name: state.session.name, signOut } : null), [state, signOut]);
+  const value = useMemo<AuthContextValue | null>(() => (state.status === 'signedIn' ? { email: state.session.email, userId: state.session.userId, name: state.session.name, signOut } : null), [state, signOut]);
 
   // Without a Supabase URL the app shows its own setup message instead of a login that can't work.
-  if (!supabaseConfigured) return <AuthContext.Provider value={{ email: '', name: '', signOut: async () => {} }}>{children}</AuthContext.Provider>;
+  if (!supabaseConfigured) return <AuthContext.Provider value={{ email: '', userId: '', name: '', signOut: async () => {} }}>{children}</AuthContext.Provider>;
   if (state.status === 'loading') return <LoadingScreen />;
   if (state.status === 'signedIn' && value) return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
   if (state.status === 'recovery') {

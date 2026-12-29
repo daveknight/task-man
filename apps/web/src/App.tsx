@@ -87,7 +87,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   useEffect(() => {
     if (snapshotDay.current.today === today && snapshotDay.current.online === online) return;
     snapshotDay.current = { today, online };
-    if (online) void queryClient.invalidateQueries({ queryKey: ['snapshot'] });
+    if (online) void queryClient.invalidateQueries({ queryKey: ['snapshot', auth.userId] });
   }, [online, today, queryClient]);
   const [searching, setSearching] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
