@@ -151,6 +151,7 @@ export function planSeed(file: SeedFile, today: ISODate, options: PlanOptions): 
       start_date: start,
       hide_until: hideUntil,
       due_date: due,
+      expires_after_due: false,
       repeat,
       completed_at: completedOn ? middayOf(completedOn) : null,
       completed_on: completedOn,

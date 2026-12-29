@@ -13,6 +13,7 @@ import { SettingsDialog } from './components/board/settings-dialog.tsx';
 import { AddTaskFab, FAB_CLEARANCE, Toolbar } from './components/board/toolbar.tsx';
 import { Icon } from './components/icon.tsx';
 import { Toaster } from './components/ui/sonner.tsx';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSnapshot, useTaskWrites, type TaskWrites } from './data/board-data.ts';
 import { saveCapture } from './data/capture.ts';
 import { longDate } from './lib/day-label.ts';
@@ -67,6 +68,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   const today = useToday();
   const snapshot = useSnapshot();
   const writes = useTaskWrites(today);
+  const queryClient = useQueryClient();
   const twoPane = useMediaQuery(TWO_PANE_QUERY);
   const online = useOnline();
   const [showTrash, setShowTrash] = useState(false);
@@ -78,6 +80,15 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   useEffect(() => {
     if (!online) setCapturing(false);
   }, [online]);
+
+  // Midnight and coming back online change the day the snapshot was loaded for. Reload so
+  // any task whose due day has gone by is passed before the board paints.
+  const snapshotDay = useRef({ today, online });
+  useEffect(() => {
+    if (snapshotDay.current.today === today && snapshotDay.current.online === online) return;
+    snapshotDay.current = { today, online };
+    if (online) void queryClient.invalidateQueries({ queryKey: ['snapshot'] });
+  }, [online, today, queryClient]);
   const [searching, setSearching] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const appRef = useRef<HTMLDivElement>(null);
@@ -147,7 +158,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
       <div ref={appRef} className="flex min-h-dvh">
         <main className={`mx-auto flex min-h-dvh w-full max-w-2xl min-w-0 flex-col px-row-x pb-[max(2rem,env(safe-area-inset-bottom))] ${view === 'board' ? FAB_CLEARANCE : ''}`}>
           {view === 'log' ? (
-            <Toolbar title="Completed log" subtitle="Repeating tasks are listed each time an occurrence was completed." onBack={closeLog} />
+            <Toolbar title="Completed log" subtitle="Finished tasks, and tasks that expired after their due date." onBack={closeLog} />
           ) : view === 'trash' ? (
             <Toolbar title="Recently deleted" subtitle="Deleted tasks are removed for good after 30 days." onBack={() => setShowTrash(false)} />
           ) : (

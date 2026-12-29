@@ -329,6 +329,17 @@ export function TaskEditor({ task, today, onClose, sheet = false }: { task: Task
           />
         )}
         <DateField icon="dueDate" label="Due" clearLabel="No due date" disabled={!online} clearable={!task.repeat} date={task.dueDate} today={today} tone={overdue ? 'text-overdue' : undefined} onChange={(d) => actions?.setField(task, 'due', d)} />
+        {open && task.dueDate ? (
+          <label className="flex min-h-row items-center gap-row-gap px-row-x">
+            <Checkbox
+              aria-label="Expires after due date"
+              checked={!!task.expiresAfterDue}
+              disabled={!online}
+              onCheckedChange={() => actions?.toggleExpires(task)}
+            />
+            <span className="optical-center flex-1 text-body">Expires after due date</span>
+          </label>
+        ) : null}
         <RepeatField task={task} today={today} />
         <TagsField task={task} />
       </RowList>

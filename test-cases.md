@@ -218,6 +218,15 @@ All desktop 1440 unless noted.
 - [x] Upcoming drop prompt: dragging a task due today into Upcoming asks “Move and remove start date?” with Remove start date and Cancel
 - [x] Task detail for an Open, a Waiting and an In Progress task: Start and Due, Hide until and Due, Due only – desktop 1440, light and dark
 
+## Expires after due date
+
+The task sheet shows **Expires after due date** only when the task has a due date. Default off. The day after the due date the task passes, leaves the board, and the completed log shows **Expired**. Undo brings that occurrence back and turns the checkbox off.
+
+- [ ] Task sheet with a due date: Expires after due date, off – desktop 1440, light and dark
+- [ ] Task sheet with no due date: the checkbox is absent – desktop 1440
+- [ ] Completed log: a passed task labeled Expired, not a done check – desktop 1440, light and dark
+- [ ] After undo of a pass: the task is back on the board and the checkbox is off – desktop 1440
+
 ## Completed log
 
 From Phase 2c. A read-only screen opened from Completed log in the board menu (Show completed still toggles the board section). The address is `/completed`, so a link or refresh opens it. Back returns to the board, and Forward opens the log again. Grouped by Monday-start week, then by day, newest first. The newest week starts open and older weeks start collapsed; each week remembers whether you left it open, including after Back and Forward. One-off finishes and each recorded completion of a repeating task are listed. Skips are not. Rows have a check mark and a struck-through title, no checkbox, drag handle, menu, swipe, date, repeat icon or flag. Nothing here edits a task.

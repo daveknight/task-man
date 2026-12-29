@@ -1,4 +1,4 @@
-import { MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, assertValid, orderTaskTags, sortSubtasks, sortTags, taskPatch, type ActivityRecord, type ChangePlan, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, orderTaskTags, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, type ActivityRecord, type ChangePlan, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { drainFileDeletions } from './attachments.ts';
 import {
@@ -221,11 +221,42 @@ export async function writeOccurrence(scope: Scope, before: Task, plan: Occurren
   }
 }
 
-/** Deletes the history row and puts the task, its subtasks and its position back. */
-export async function writeUndoOccurrence(scope: Scope, current: Task, plan: UndoPlan): Promise<void> {
+/**
+ * Writes every pass that is due on `today`. Repeating tasks can pass more than once when several
+ * due days have gone by. There is no background job: the board, the CLI and MCP apply this when
+ * they load a day.
+ */
+export async function applyDuePasses(scope: Scope, today: ISODate, now: string = new Date().toISOString()): Promise<number> {
+  let written = 0;
+  for (let step = 0; step < 10000; step++) {
+    const snapshot = await loadSnapshot(scope);
+    const task = snapshot.tasks.find((row) => shouldPass(row, today));
+    if (!task) return written;
+    const prior = snapshot.completions.filter((record) => record.taskId === task.id);
+    const plan = planPass({
+      id: crypto.randomUUID(),
+      task,
+      today,
+      now,
+      historyCount: activeOccurrences(prior).length,
+      sortKey: snapshot.positions.get(task.id) ?? null,
+      prior,
+    });
+    await writeOccurrence(scope, task, plan);
+    written += 1;
+  }
+  throw new Error('Too many passes to apply');
+}
+
+/** Puts the task, its subtasks and its position back. A pass stays in history, marked undone. */
+export async function writeUndoOccurrence(scope: Scope, current: Task, plan: UndoPlan, now: string = new Date().toISOString()): Promise<void> {
   assertValid(plan.task);
   const { db, userId } = scope;
-  fail('undo occurrence', (await db.from('task_completions').delete().eq('user_id', userId).eq('id', plan.completionId)).error);
+  if (plan.markUndone) {
+    fail('undo pass', (await db.from('task_completions').update({ undone_at: now }).eq('user_id', userId).eq('id', plan.completionId)).error);
+  } else {
+    fail('undo occurrence', (await db.from('task_completions').delete().eq('user_id', userId).eq('id', plan.completionId)).error);
+  }
   const patch = taskPatch(current, plan.task);
   if (Object.keys(patch).length > 0) await noteOccurrenceFollowup(scope, plan.task.id);
   try {

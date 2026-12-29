@@ -13,7 +13,7 @@ import {
 } from '@app/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { check } from './db.ts';
-import { drainFileDeletions, loadSnapshot } from '@app/data';
+import { applyDuePasses, drainFileDeletions, loadSnapshot } from '@app/data';
 import { planSeed, type SeedFile } from './seed-plan.ts';
 
 export interface ResetResult {
@@ -93,6 +93,7 @@ export async function loadBoard(
   userId: string,
   options: { today: ISODate; completed: boolean; trash: boolean },
 ): Promise<Board<BoardTask>> {
+  await applyDuePasses({ db, userId }, options.today);
   const snapshot = await loadSnapshot({ db, userId });
   const tasks: BoardTask[] = snapshot.tasks.map((task) => ({
     ...task,
@@ -110,6 +111,7 @@ export async function loadBoard(
 
 /** The completed log, grouped the same way the app shows it. */
 export async function loadCompletedLog(db: SupabaseClient, userId: string, today: ISODate): Promise<CompletedLog> {
+  await applyDuePasses({ db, userId }, today);
   const snapshot = await loadSnapshot({ db, userId });
   return buildCompletedLog(snapshot.tasks, snapshot.completions, today);
 }

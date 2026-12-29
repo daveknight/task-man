@@ -1,5 +1,6 @@
-import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, planChange, planNewTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
-import { deleteForever, drainFileDeletions, insertTask, loadSnapshot, searchTasks, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type SearchOptions, type Snapshot } from '@app/data';
+import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, localDate, planChange, planNewTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { applyDuePasses, deleteForever, drainFileDeletions, insertTask, loadSnapshot, searchTasks, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type SearchOptions, type Snapshot } from '@app/data';
+import { pinnedToday } from '@/lib/today';
 import { keepPreviousData, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -17,6 +18,11 @@ export async function taskScope(): Promise<Scope> {
   return { db: supabase, userId: (await currentSession()).userId };
 }
 
+/** The same day the board uses: a pinned `?today=` in dev, otherwise the local calendar day. */
+function boardToday(): ISODate {
+  return pinnedToday() ?? localDate();
+}
+
 export function useSnapshot() {
   return useQuery({
     queryKey: SNAPSHOT_KEY,
@@ -25,7 +31,12 @@ export function useSnapshot() {
       const current = await taskScope();
       // Files removed with a task, including by the daily purge, are queued until the
       // Storage API deletes them. A failure here must not hide the board.
-      if (navigator.onLine) await drainFileDeletions(current).catch(() => {});
+      if (navigator.onLine) {
+        await drainFileDeletions(current).catch(() => {});
+        // Passes are writes. Apply them before the snapshot is read, so the board never
+        // paints a task that already expired. Offline stays read-only.
+        await applyDuePasses(current, boardToday()).catch(() => {});
+      }
       return loadSnapshot(current);
     },
   });
@@ -162,7 +173,10 @@ export function useTaskWrites(today: ISODate) {
       if (plan.sortKey) positions.set(plan.task.id, plan.sortKey);
       else positions.delete(plan.task.id);
       const tasks = snapshot.tasks.map((t) => (t.id === plan.task.id ? plan.task : t));
-      await run({ ...snapshot, tasks, positions, completions: snapshot.completions.filter((c) => c.id !== plan.completionId) }, (s) => writeUndoOccurrence(s, currentTask, plan));
+      const completions = plan.markUndone
+        ? snapshot.completions.map((c) => (c.id === plan.completionId ? { ...c, undoneAt: new Date().toISOString() } : c))
+        : snapshot.completions.filter((c) => c.id !== plan.completionId);
+      await run({ ...snapshot, tasks, positions, completions }, (s) => writeUndoOccurrence(s, currentTask, plan));
     },
     [current, run],
   );

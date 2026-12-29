@@ -319,6 +319,7 @@ export interface OccurrenceSnapshot {
   startDate: ISODate | null;
   hideUntil: ISODate | null;
   dueDate: ISODate | null;
+  expiresAfterDue: boolean;
   completedAt: string | null;
   completedOn: ISODate | null;
   deletedAt: string | null;
@@ -329,14 +330,23 @@ export interface OccurrenceSnapshot {
   sortKey: string | null;
 }
 
+export type OccurrenceKind = 'done' | 'skip' | 'pass';
+
 export interface OccurrenceRecord {
   id: string;
   taskId: string;
   occurrenceDue: ISODate;
-  kind: 'done' | 'skip';
+  kind: OccurrenceKind;
   completedOn: ISODate;
   completedAt: string;
   snapshot: OccurrenceSnapshot;
+  /** Set when a pass was undone. The row stays so history can still show the pass and the undo. */
+  undoneAt?: string | null;
+}
+
+/** Completions, skips and passes that still count. An undone pass is kept for history only. */
+export function activeOccurrences(records: readonly OccurrenceRecord[]): OccurrenceRecord[] {
+  return records.filter((record) => !record.undoneAt);
 }
 
 export type OccurrenceOutcome = 'advance' | 'end';
@@ -354,8 +364,8 @@ export interface OccurrencePlan {
 export interface OccurrenceInput {
   id: string;
   task: Task;
-  kind: 'done' | 'skip';
-  /** The local calendar day of the completion or skip. Schedule and dates catch up to this day. */
+  kind: OccurrenceKind;
+  /** The local calendar day of the completion, skip or pass. Schedule and dates catch up to this day. */
   on: ISODate;
   now: string;
   /** Completions and skips already stored, not including this one. */
@@ -374,15 +384,17 @@ export const OCCURRENCE_ALREADY_SKIPPED = 'This occurrence was already skipped';
 
 export const OCCURRENCE_ALREADY_COMPLETED = 'This occurrence was already completed';
 
+export const OCCURRENCE_ALREADY_PASSED = 'This occurrence has already expired';
+
 /** The database's unique key rejected a second write of an occurrence the caller hadn't seen yet. */
 export const OCCURRENCE_ALREADY_RECORDED = 'This occurrence was already recorded';
 
 /** Refuses a second completion or skip of the same due date. The stored row says which it was. */
 export function assertOccurrenceOpen(records: readonly OccurrenceRecord[], taskId: string, due: ISODate | null | undefined): void {
   if (!due) return;
-  const existing = records.find((record) => record.taskId === taskId && record.occurrenceDue === due);
+  const existing = activeOccurrences(records).find((record) => record.taskId === taskId && record.occurrenceDue === due);
   if (!existing) return;
-  throw new Error(existing.kind === 'skip' ? OCCURRENCE_ALREADY_SKIPPED : OCCURRENCE_ALREADY_COMPLETED);
+  throw new Error(existing.kind === 'skip' ? OCCURRENCE_ALREADY_SKIPPED : existing.kind === 'pass' ? OCCURRENCE_ALREADY_PASSED : OCCURRENCE_ALREADY_COMPLETED);
 }
 
 function snapshotOf(task: Task, sortKey: string | null): OccurrenceSnapshot {
@@ -394,6 +406,7 @@ function snapshotOf(task: Task, sortKey: string | null): OccurrenceSnapshot {
     startDate: task.startDate ?? null,
     hideUntil: task.hideUntil ?? null,
     dueDate: task.dueDate ?? null,
+    expiresAfterDue: !!task.expiresAfterDue,
     completedAt: task.completedAt ?? null,
     completedOn: task.completedOn ?? null,
     deletedAt: task.deletedAt ?? null,
@@ -414,15 +427,20 @@ export function planOccurrence(input: OccurrenceInput): OccurrencePlan {
   const { task, kind, on, now, historyCount, sortKey, id } = input;
   if (task.deletedAt) throw new Error("A task in Recently deleted can't be completed or skipped");
   if (task.completedAt) throw new Error(`"${task.title}" is already completed`);
-  if (!task.repeat) throw new Error("This task doesn't repeat");
-  assertRepeat(task.repeat);
-  if (!task.dueDate || !isValidDate(task.dueDate)) throw new Error('A repeat needs a due date');
+  if (kind === 'pass') {
+    if (!task.expiresAfterDue) throw new Error('Expires after due date is off');
+    if (!task.dueDate || !isValidDate(task.dueDate)) throw new Error('Expires after due date needs a due date');
+  } else if (!task.repeat) {
+    throw new Error("This task doesn't repeat");
+  }
+  if (task.repeat) assertRepeat(task.repeat);
+  if (!task.dueDate || !isValidDate(task.dueDate)) throw new Error(kind === 'pass' ? 'Expires after due date needs a due date' : 'A repeat needs a due date');
   if (!isValidDate(on)) throw new Error(`Not a valid date: ${JSON.stringify(on)}`);
   if (!whole(historyCount) || historyCount < 0) throw new Error('historyCount must be a whole number of at least 0');
   if (input.prior) assertOccurrenceOpen(input.prior, task.id, task.dueDate);
 
-  const next = nextDueDate(task.repeat, task.dueDate, on);
-  const end = seriesEnds(task.repeat, next, historyCount);
+  const next = task.repeat ? nextDueDate(task.repeat, task.dueDate, on) : null;
+  const end = !task.repeat || seriesEnds(task.repeat, next, historyCount);
   const record: OccurrenceRecord = {
     id,
     taskId: task.id,
@@ -442,7 +460,7 @@ export function planOccurrence(input: OccurrenceInput): OccurrencePlan {
       ...task,
       status: 'open',
       dueDate,
-      startDate: startForDue(dueDate, task.repeat),
+      startDate: startForDue(dueDate, task.repeat!),
       hideUntil: null,
       completedAt: null,
       completedOn: null,
@@ -490,6 +508,7 @@ function sameTaskState(current: Task, expected: Task): boolean {
     date(current.startDate) === date(expected.startDate) &&
     date(current.hideUntil) === date(expected.hideUntil) &&
     date(current.dueDate) === date(expected.dueDate) &&
+    !!current.expiresAfterDue === !!expected.expiresAfterDue &&
     sameInstant(current.completedAt, expected.completedAt) &&
     date(current.completedOn) === date(expected.completedOn) &&
     sameInstant(current.deletedAt, expected.deletedAt) &&
@@ -511,6 +530,7 @@ function taskFromSnapshot(current: Task, snap: OccurrenceSnapshot): Task {
     startDate: snap.startDate,
     hideUntil: snap.hideUntil,
     dueDate: snap.dueDate,
+    expiresAfterDue: !!snap.expiresAfterDue,
     completedAt: snap.completedAt,
     completedOn: snap.completedOn,
     deletedAt: snap.deletedAt,
@@ -527,6 +547,8 @@ export interface UndoPlan {
   sortKey: string | null;
   subtaskDone: { id: string; done: boolean }[];
   completionId: string;
+  /** A pass stays in history as undone. Done and skip rows are removed, as before. */
+  markUndone?: boolean;
 }
 
 /**
@@ -535,8 +557,9 @@ export interface UndoPlan {
  * `historyCount` is the number of other history rows that existed when it was recorded.
  */
 export function planUndoOccurrence(current: Task, record: OccurrenceRecord, historyCount: number, sortKey: string | null): UndoPlan {
+  if (record.undoneAt) throw new Error(OCCURRENCE_EDITED);
   const snap = record.snapshot;
-  if (!snap || snap.dueDate == null || snap.repeat == null) throw new Error('That occurrence has nothing to restore');
+  if (!snap || snap.dueDate == null || (record.kind !== 'pass' && snap.repeat == null)) throw new Error('That occurrence has nothing to restore');
   const before = taskFromSnapshot(current, snap);
   const tagIds = (current.tags ?? []).map((t) => t.id);
   if (stable(tagIds) !== stable(snap.tagIds)) throw new Error(OCCURRENCE_EDITED);
@@ -554,10 +577,13 @@ export function planUndoOccurrence(current: Task, record: OccurrenceRecord, hist
     throw new Error(OCCURRENCE_EDITED);
   }
   const currentDone = new Map((current.subtasks ?? []).map((s) => [s.id, s.done]));
+  // Undo of a pass brings the occurrence back and turns the checkbox off, so it stays.
+  const restored = record.kind === 'pass' ? { ...before, expiresAfterDue: false } : before;
   return {
-    task: before,
+    task: restored,
     sortKey: snap.sortKey,
     subtaskDone: snap.subtasks.filter((s) => currentDone.get(s.id) !== s.done).map((s) => ({ id: s.id, done: s.done })),
     completionId: record.id,
+    markUndone: record.kind === 'pass',
   };
 }

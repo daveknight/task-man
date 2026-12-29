@@ -101,12 +101,12 @@ A pasted token, if you prefer it for this app, is the section above: set `bearer
 | `board` | The board for a day. Leave `today` out for the Pacific calendar day. Completed and Recently deleted are not included |
 | `task` | One task, by id, id prefix (4 or more characters), or title prefix |
 | `search` | Titles, descriptions, and tag names. Never Recently deleted. `tags` is AND |
-| `history` | Field changes, plus Done and Skipped, oldest first |
+| `history` | Field changes, plus Done, Skipped and Expired, oldest first |
 | `create_task` | A new task. Optional description, status, flag, start, due, Hide until, repeat, tags, and subtasks |
 | `update_task` | Change any of those fields. Only the fields you send are written |
 | `complete_task` | Mark done. A repeat records the occurrence and advances |
 | `skip_task` | Skip the current occurrence of a repeat |
-| `undo_task` | Undo the latest Done or Skipped occurrence. A one-off completed task is marked not done |
+| `undo_task` | Undo the latest Done, Skipped or Expired occurrence. Undo of a pass turns Expires after due date off. A one-off completed task is marked not done |
 | `delete_task` | Move a task to Recently deleted. This is not marking it done. It is not `complete_task`, `skip_task`, or `undo_task`, and it does not delete the task permanently |
 | `list_attachments` | Id, name, type, and size of files on a task |
 | `upload_attachment` | Add a file. `data` is the bytes as base64. Stored with the caller's access token. Photos are not downscaled |

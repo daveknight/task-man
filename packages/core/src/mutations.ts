@@ -9,7 +9,7 @@ import { sameRepeat } from './repeat.ts';
 import { validateTask } from './validate.ts';
 
 /** The fields a client may write. Everything else is set by the database or derived. */
-export const EDITABLE_FIELDS = ['title', 'description', 'status', 'flagged', 'startDate', 'hideUntil', 'dueDate', 'repeat', 'completedAt', 'completedOn', 'deletedAt', 'deletedOn'] as const;
+export const EDITABLE_FIELDS = ['title', 'description', 'status', 'flagged', 'startDate', 'hideUntil', 'dueDate', 'expiresAfterDue', 'repeat', 'completedAt', 'completedOn', 'deletedAt', 'deletedOn'] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type TaskPatch = Partial<Pick<Task, EditableField>>;
 
@@ -17,8 +17,8 @@ export type TaskPatch = Partial<Pick<Task, EditableField>>;
 export function taskPatch(before: Task, after: Task): TaskPatch {
   const patch: Record<string, unknown> = {};
   for (const field of EDITABLE_FIELDS) {
-    const a = before[field] ?? null;
-    const b = after[field] ?? null;
+    const a = field === 'expiresAfterDue' ? !!before.expiresAfterDue : (before[field] ?? null);
+    const b = field === 'expiresAfterDue' ? !!after.expiresAfterDue : (after[field] ?? null);
     if (field === 'repeat' ? !sameRepeat(before.repeat, after.repeat) : a !== b) patch[field] = b;
   }
   return patch as TaskPatch;

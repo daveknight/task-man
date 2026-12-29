@@ -35,20 +35,30 @@ function LogCheck() {
   );
 }
 
+function LogPassed() {
+  return <span aria-hidden data-slot="log-passed" className="flex size-checkbox shrink-0 items-center justify-center rounded-full border-[1.5px] border-muted-foreground" />;
+}
+
 function LogRow({ entry, task, today }: { entry: CompletedLogEntry; task: Task | undefined; today: ISODate }) {
   const due = entry.source === 'occurrence' ? entry.occurrenceDue : (task?.dueDate ?? null);
+  const passed = entry.finish === 'passed';
   return (
-    <div role="listitem" data-slot="log-row" data-source={entry.source} data-task-id={entry.taskId} data-occurrence-due={entry.occurrenceDue ?? undefined} className="flex min-h-row items-center gap-row-gap bg-card pr-row-x">
+    <div role="listitem" data-slot="log-row" data-source={entry.source} data-finish={entry.finish} data-task-id={entry.taskId} data-occurrence-due={entry.occurrenceDue ?? undefined} className="flex min-h-row items-center gap-row-gap bg-card pr-row-x">
       <span data-slot="drag-handle-area" className="flex w-handle shrink-0 self-stretch" />
-      <LogCheck />
+      {passed ? <LogPassed /> : <LogCheck />}
       <span className="sr-only">
-        Completed {entry.title}
+        {passed ? 'Expired' : 'Completed'} {entry.title}
         {due ? `, due ${dayLabel(due, today)}` : ''}
         {task?.flagged ? ', flagged' : ''}
       </span>
       <span data-slot="task-title" aria-hidden className="optical-center min-w-0 flex-1 truncate text-body text-muted-foreground line-through">
         {entry.title}
       </span>
+      {passed ? (
+        <span data-slot="log-finish" className="optical-center shrink-0 text-footnote text-muted-foreground">
+          Expired
+        </span>
+      ) : null}
     </div>
   );
 }

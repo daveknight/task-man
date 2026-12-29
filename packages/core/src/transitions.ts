@@ -14,8 +14,10 @@ export interface DueDateChange<T extends Task> {
  */
 export function setDueDate<T extends Task>(task: T, dueDate: ISODate | null, policy: Policy = DEFAULT_POLICY): DueDateChange<T> {
   const start = task.startDate ?? null;
+  // No due date means the task cannot expire after one.
+  const expires = dueDate == null ? { expiresAfterDue: false } : {};
   if (dueDate === null || start === null || start <= dueDate) {
-    return { task: { ...task, dueDate } };
+    return { task: { ...task, dueDate, ...expires } };
   }
   if (policy.dueBeforeStart === 'reject') {
     throw new Error(`Due date ${dueDate} is before the start date ${start}`);

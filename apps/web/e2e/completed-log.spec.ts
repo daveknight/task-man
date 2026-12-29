@@ -89,7 +89,7 @@ test('groups finished tasks by week and day, and the rows are read-only', async 
 test('the address keeps the completed log, and back and forward restore it', async ({ page }) => {
   await openLog(page);
   await expect(page).toHaveURL(new RegExp(`/completed\\?today=${TODAY}$`));
-  const subtitle = page.getByText('Repeating tasks are listed each time an occurrence was completed.');
+  const subtitle = page.getByText('Finished tasks, and tasks that expired after their due date.');
   await expect(subtitle).toBeVisible();
 
   const lastWeek = page.locator('[data-log-week="2026-11-09"]');

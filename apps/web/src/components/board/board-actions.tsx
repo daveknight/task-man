@@ -4,10 +4,9 @@ import {
   changeStatus,
   complete,
   markNotDone,
+  activeOccurrences,
   planOccurrence,
   planUndoOccurrence,
-  isOccurrenceHistory,
-  taskHistory,
   planCreateTag,
   planDeleteTag,
   planRenameTag,
@@ -49,6 +48,7 @@ export interface BoardActions {
   complete: (task: Task) => void;
   markNotDone: (task: Task) => void;
   toggleFlag: (task: Task) => void;
+  toggleExpires: (task: Task) => void;
   /** A tapped preset (set or skip), or a date picked for a "Pick date" preset. */
   preset: (task: Task, preset: Preset, picked?: ISODate) => void;
   /** An action without presets: Move to In Progress, Start now, Mark not done, Restore. */
@@ -194,7 +194,7 @@ export function BoardActionsProvider({
     (task: Task, kind: 'done' | 'skip') => {
       const snap = writes.current();
       const prior = snap.completions.filter((c) => c.taskId === task.id);
-      const historyCount = prior.length;
+      const historyCount = activeOccurrences(prior).length;
       let planned: OccurrencePlan;
       try {
         planned = planOccurrence({
@@ -246,17 +246,21 @@ export function BoardActionsProvider({
         flip(task, after, () => toast(`Completed “${task.title}”`, { action: { label: 'Undo', onClick: () => flip(after, markNotDone(after)) } }));
       },
       markNotDone: (task) => {
-        const latest = writes.current().completions.filter((c) => c.taskId === task.id).at(-1);
-        if (latest) undoOccurrence(task.id, latest, writes.current().completions.filter((c) => c.taskId === task.id).length - 1);
+        const latest = activeOccurrences(writes.current().completions.filter((c) => c.taskId === task.id)).at(-1);
+        if (latest) undoOccurrence(task.id, latest, activeOccurrences(writes.current().completions.filter((c) => c.taskId === task.id)).length - 1);
         else flip(task, markNotDone(task));
       },
       toggleFlag: (task) => commit(task, { ...task, flagged: !task.flagged }),
+      toggleExpires: (task) => {
+        if (!task.dueDate) return;
+        commit(task, { ...task, expiresAfterDue: !task.expiresAfterDue });
+      },
       preset,
       group: (task, group) => {
         const effect = group.effect;
         if (!effect) return;
         if (effect.kind === 'undone') {
-          const rows = writes.current().completions.filter((c) => c.taskId === task.id);
+          const rows = activeOccurrences(writes.current().completions.filter((c) => c.taskId === task.id));
           if (rows.at(-1)) undoOccurrence(task.id, rows.at(-1)!, rows.length - 1);
           else flip(task, markNotDone(task));
         }
@@ -278,6 +282,7 @@ export function BoardActionsProvider({
           }
           const result = setDueDate(task, date);
           let next = result.task;
+          if (!next.dueDate) next = { ...next, expiresAfterDue: false };
           if (next.status === 'open' && next.repeat && next.dueDate) next = { ...next, startDate: startForDue(next.dueDate, next.repeat) };
           const startNote = next.startDate && next.startDate !== (task.startDate ?? null) ? `Start moved to ${shortDate(next.startDate, today)}` : undefined;
           commit(task, next, undefined, startNote);
@@ -321,11 +326,9 @@ export function BoardActionsProvider({
       undoLatest: (task) => {
         const snap = writes.current();
         const records = snap.completions.filter((row) => row.taskId === task.id);
-        const history = taskHistory(task, records, snap.positions.get(task.id) ?? null, snap.activities ?? []);
-        const occurrences = history.filter(isOccurrenceHistory);
-        const index = occurrences.findIndex((row) => row.undoable);
-        const record = index < 0 ? undefined : records.find((row) => row.id === occurrences[index]!.id);
-        if (record) undoOccurrence(task.id, record, index);
+        const active = activeOccurrences(records);
+        const record = active.at(-1);
+        if (record) undoOccurrence(task.id, record, active.length - 1);
       },
     };
   }, [commit, flip, occur, onOpen, setStatus, today, undoOccurrence, writes]);

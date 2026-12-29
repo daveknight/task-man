@@ -46,14 +46,14 @@ Board and data:
   import <file> [--reset]                   load a backup; --reset replaces existing data
 
 Tasks (<task> is an id, an id prefix of 4+ characters, or a title prefix):
-  add "Title" [--desc text] [--start <date>] [--hide-until <date>] [--due <date>] [--status open|in_progress|waiting] [--flag]
+  add "Title" [--desc text] [--start <date>] [--hide-until <date>] [--due <date>] [--status open|in_progress|waiting] [--flag] [--expires]
               [--subtask "text" ...] [--tags a,b]
               [--repeat daily|weekly|monthly|yearly|weekdays|none] [--repeat-mode schedule|after_completion|dates]
               [--interval N] [--by-weekday mon,wed] [--monthly 31|last|2nd tue] [--dates d,d] [--start-offset N|none]
               [--ends never|<date>|count:N]
   show <task>                               fields, subtasks, placement and the actions the app offers
   edit <task> [--title t] [--desc text] [--start <date>|none] [--hide-until <date>|none] [--due <date>|none]
-              [--flag|--no-flag] [--tags a,b]
+              [--flag|--no-flag] [--expires|--no-expires] [--tags a,b]
               [--repeat ...] [--repeat-mode ...] [--interval N] [--by-weekday mon,wed] [--monthly ...]
               [--dates d,d] [--start-offset N|none] [--ends ...]
               [--add-subtask "text" ...] [--done-subtask <subtask> ...] [--undone-subtask <subtask> ...]
@@ -150,6 +150,8 @@ async function main(argv: string[]): Promise<void> {
       status: { type: 'string' },
       flag: { type: 'boolean' },
       'no-flag': { type: 'boolean' },
+      expires: { type: 'boolean' },
+      'no-expires': { type: 'boolean' },
       flagged: { type: 'boolean', default: false },
       date: { type: 'string' },
       on: { type: 'string' },
@@ -207,6 +209,7 @@ async function main(argv: string[]): Promise<void> {
   };
   const printChanged = (result: Changed, verb: string) => print(result, `${verb} ${formatTask(result, day)}${result.note ? `\n${result.note}` : ''}`);
   const flag = values.flag ? true : values['no-flag'] ? false : undefined;
+  const expiresAfterDue = values.expires ? true : values['no-expires'] ? false : undefined;
   const repeatFlags = (): RepeatFlags => ({
     repeat: values.repeat,
     mode: values['repeat-mode'],
@@ -254,7 +257,7 @@ async function main(argv: string[]): Promise<void> {
     }
     case 'add':
       return printChanged(
-        await addTask(ctx, arg(0, 'a title'), { description: values.desc, start: values.start, hideUntil: values['hide-until'], due: values.due, status: values.status, flag: values.flag, subtasks: values.subtask, tags: values.tags, repeat: repeat() }),
+        await addTask(ctx, arg(0, 'a title'), { description: values.desc, start: values.start, hideUntil: values['hide-until'], due: values.due, status: values.status, flag: values.flag, expiresAfterDue, subtasks: values.subtask, tags: values.tags, repeat: repeat() }),
         'Added',
       );
     case 'show': {
@@ -278,6 +281,7 @@ async function main(argv: string[]): Promise<void> {
       return printChanged(
         await editTask(ctx, arg(0, 'a task'), { title: values.title, description: values.desc, start: values.start, hideUntil: values['hide-until'], due: values.due,
           flag,
+          expiresAfterDue,
           tags: values.tags,
           repeat: repeat(),
           subtasks: {

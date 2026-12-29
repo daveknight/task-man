@@ -25,6 +25,8 @@ export interface CompletedLogEntry {
   completedAt: string;
   /** The due date of that occurrence. Null for a one-off finish. */
   occurrenceDue: ISODate | null;
+  /** `passed` when the occurrence expired after its due date. Otherwise the row is a finish. */
+  finish: 'done' | 'passed';
 }
 
 export interface CompletedLogDay {
@@ -55,10 +57,11 @@ export interface CompletedLog {
 export interface CompletedLogRecord {
   id: string;
   taskId: string;
-  kind: 'done' | 'skip';
+  kind: 'done' | 'skip' | 'pass';
   completedOn: ISODate;
   completedAt: string;
   occurrenceDue: ISODate;
+  undoneAt?: string | null;
 }
 
 function compareNewest(a: { completedAt: string; id: string }, b: { completedAt: string; id: string }): number {
@@ -76,6 +79,7 @@ function compareDateDesc(a: string, b: string): number {
  * A task in Trash is left out, and so is its history. A repeating task that has finished for good is
  * listed once, from its completion row, not again from `completedOn`. A completion with no
  * `completedOn` is left out rather than guessed from the timestamp. Skips are left out.
+ * A pass is listed as Expired. An undone pass is left out.
  */
 export function buildCompletedLog(tasks: readonly Task[], completions: readonly CompletedLogRecord[], today: ISODate): CompletedLog {
   const byId = new Map(tasks.map((task) => [task.id, task]));
@@ -83,7 +87,8 @@ export function buildCompletedLog(tasks: readonly Task[], completions: readonly 
   const entries: CompletedLogEntry[] = [];
 
   for (const record of completions) {
-    if (record.kind !== 'done') continue;
+    if (record.undoneAt) continue;
+    if (record.kind !== 'done' && record.kind !== 'pass') continue;
     const task = byId.get(record.taskId);
     if (!task || task.deletedAt || !record.completedOn) continue;
     recorded.add(task.id);
@@ -95,6 +100,7 @@ export function buildCompletedLog(tasks: readonly Task[], completions: readonly 
       completedOn: record.completedOn,
       completedAt: record.completedAt,
       occurrenceDue: record.occurrenceDue,
+      finish: record.kind === 'pass' ? 'passed' : 'done',
     });
   }
 
@@ -108,6 +114,7 @@ export function buildCompletedLog(tasks: readonly Task[], completions: readonly 
       completedOn: task.completedOn,
       completedAt: task.completedAt,
       occurrenceDue: null,
+      finish: 'done',
     });
   }
 

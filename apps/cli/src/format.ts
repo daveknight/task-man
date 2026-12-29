@@ -26,6 +26,7 @@ function details(task: BoardTask, today: ISODate): string {
   if (task.hideUntil && task.placement.startsWith('waiting')) parts.push(`hide until ${shortDate(task.hideUntil, today)}`);
   if (task.startDate && task.placement === 'upcoming') parts.push(`starts ${shortDate(task.startDate, today)}`);
   if (task.dueDate) parts.push(`due ${shortDate(task.dueDate, today)}${task.overdue ? ' (overdue)' : task.dueDate === today ? ' (today)' : ''}`);
+  if (task.expiresAfterDue && task.dueDate) parts.push('expires after due date');
   if (task.completedOn) parts.push(`done ${shortDate(task.completedOn, today)}`);
   if (task.deletedOn) parts.push(`deleted ${shortDate(task.deletedOn, today)}`);
   return parts.join(' · ');
@@ -105,7 +106,8 @@ export function formatCompletedLog(log: CompletedLog): string {
       out.push(`  ${WEEKDAY_NAMES[weekdayOf(day.date)]} ${day.date}`);
       for (const entry of day.entries) {
         const due = entry.occurrenceDue ? `  — due ${shortDate(entry.occurrenceDue, today)}` : '';
-        out.push(`    ${entry.id.slice(0, 8)}  ${entry.title}${due}`);
+        const passed = entry.finish === 'passed' ? '  Expired' : '';
+        out.push(`    ${entry.id.slice(0, 8)}  ${entry.title}${due}${passed}`);
       }
     }
     out.push('');
