@@ -22,7 +22,7 @@ Everything here uses Supabase's free plan and Vercel's free Hobby plan. Developm
 ## Supabase dashboard, once
 
 1. **Authentication**, **Sign In / Providers**, **Email**: turn off **Allow new users to sign up**. This is not covered by migrations or `config.toml`, so do it before sharing the address.
-2. **Authentication**, **Users**, **Add user**, **Create new user**: your email and password, tick **Auto Confirm User**.
+2. **Authentication**, **Users**, **Add user**, **Create new user**: your email and password, tick **Auto Confirm User**. Put the person's name in user metadata `name` if you want that display name; otherwise the part of the email before `@` is used. Creating the user links them to the one household. There is no invite screen. A kid can be named with `household add-kid` and has no login.
 3. **Authentication**, **URL Configuration**: **Site URL** `https://task-man-lake.vercel.app` (no trailing slash), and under **Redirect URLs** add `https://task-man-lake.vercel.app/**` and `http://localhost:5179/**` (the second keeps local testing working). Password reset links return there.
 4. Password reset emails use Supabase's built-in sender, which is limited to a few emails an hour and only delivers to addresses of members of your Supabase team. So "Forgot password?" works only if your login email is also your Supabase account email; otherwise set a new password from **Authentication**, **Users**, the user's row, **Update user**.
 

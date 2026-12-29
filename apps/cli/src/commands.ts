@@ -3,6 +3,8 @@ import {
   buildBoard,
   buildCompletedLog,
   MAIN_VIEW_ID,
+  onPersonalBoard,
+  onPersonalTrash,
   placementFor,
   subtaskCount,
   type Board,
@@ -30,6 +32,9 @@ export async function reset(db: SupabaseClient, userId: string): Promise<ResetRe
   await drainFileDeletions({ db, userId });
   const tags = await db.from('tags').delete({ count: 'exact' }).eq('user_id', userId);
   if (tags.error) throw new Error(`delete tags: ${tags.error.message}`);
+  // Extra kid names added while testing. The seeded Kid stays.
+  const kids = await db.from('household_members').delete().is('user_id', null).neq('id', '00000000-0000-4000-8000-0000000000bb');
+  if (kids.error) throw new Error(`delete kids: ${kids.error.message}`);
   // Last, because deleting tasks and tags writes tombstones.
   const tombstones = await db.from('tombstones').delete({ count: 'exact' }).eq('user_id', userId);
   if (tombstones.error) throw new Error(`delete tombstones: ${tombstones.error.message}`);
@@ -95,7 +100,8 @@ export async function loadBoard(
 ): Promise<Board<BoardTask>> {
   await applyDuePasses({ db, userId }, options.today);
   const snapshot = await loadSnapshot({ db, userId });
-  const tasks: BoardTask[] = snapshot.tasks.map((task) => ({
+  const visible = snapshot.tasks.filter((task) => (options.trash ? onPersonalTrash(task, snapshot.household) || onPersonalBoard(task, snapshot.household) : onPersonalBoard(task, snapshot.household) || (!!task.completedAt && options.completed && onPersonalTrash(task, snapshot.household))));
+  const tasks: BoardTask[] = visible.map((task) => ({
     ...task,
     placement: placementFor(task, options.today),
     sortKey: snapshot.positions.get(task.id) ?? null,
@@ -113,5 +119,6 @@ export async function loadBoard(
 export async function loadCompletedLog(db: SupabaseClient, userId: string, today: ISODate): Promise<CompletedLog> {
   await applyDuePasses({ db, userId }, today);
   const snapshot = await loadSnapshot({ db, userId });
-  return buildCompletedLog(snapshot.tasks, snapshot.completions, today);
+  const visible = snapshot.tasks.filter((task) => onPersonalBoard(task, snapshot.household) || (!!task.completedAt && onPersonalTrash(task, snapshot.household)));
+  return buildCompletedLog(visible, snapshot.completions, today);
 }

@@ -1,4 +1,4 @@
-import { MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, orderTaskTags, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, type ActivityRecord, type ChangePlan, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { HOUSEHOLD_TAG_NAME, MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, householdTag, isHouseholdTag, orderTaskTags, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, type ActivityRecord, type ChangePlan, type HouseholdMember, type HouseholdViewer, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { drainFileDeletions } from './attachments.ts';
 import {
@@ -44,6 +44,38 @@ export interface Snapshot {
   completions: OccurrenceRecord[];
   /** Field changes, in the order they were recorded. Completions are not copied here. */
   activities: ActivityRecord[];
+  household: HouseholdViewer;
+}
+
+interface PeopleRow {
+  id: string;
+  household_id: string;
+  user_id: string | null;
+  display_name: string;
+}
+
+export async function loadHousehold({ db, userId }: Scope): Promise<HouseholdViewer> {
+  const { data, error } = await db.rpc('household_people', { p_user: userId });
+  fail('load household', error);
+  const members: HouseholdMember[] = ((data ?? []) as PeopleRow[]).map((row) => ({
+    id: row.id,
+    householdId: row.household_id,
+    userId: row.user_id,
+    displayName: row.display_name,
+  }));
+  const me = members.find((member) => member.userId === userId);
+  return { userId, memberId: me?.id ?? null, householdId: me?.householdId ?? members[0]?.householdId ?? null, members };
+}
+
+function taskVisible(task: TaskRow, userId: string, householdId: string | null): boolean {
+  return task.user_id === userId || (!!householdId && task.household_id === householdId);
+}
+
+function withHouseholdTag(task: Task): Task {
+  if (!task.householdId) return { ...task, tags: (task.tags ?? []).filter((tag) => tag.name !== HOUSEHOLD_TAG_NAME) };
+  const tag = householdTag(task.householdId);
+  const tags = task.tags ?? [];
+  return { ...task, tags: tags.some((item) => item.id === tag.id) ? tags : [tag, ...tags] };
 }
 
 function fail(what: string, error: { message: string } | null): void {
@@ -53,13 +85,14 @@ function fail(what: string, error: { message: string } | null): void {
 /** PostgREST returns at most 1000 rows a request, so a user's subtasks are read a page at a time. */
 const PAGE = 1000;
 
-async function selectSubtasks({ db, userId }: Scope, taskIds?: readonly string[]): Promise<SubtaskRow[]> {
+async function selectSubtasks({ db }: Scope, taskIds?: readonly string[]): Promise<SubtaskRow[]> {
   const rows: SubtaskRow[] = [];
+  if (taskIds && taskIds.length === 0) return rows;
   // A filter on task ids goes in the URL, so a long list is asked for in chunks.
   const chunks = taskIds ? Array.from({ length: Math.ceil(taskIds.length / 100) }, (_, i) => taskIds.slice(i * 100, i * 100 + 100)) : [undefined];
   for (const ids of chunks) {
     for (let from = 0; ; from += PAGE) {
-      let query = db.from('subtasks').select(SUBTASK_COLUMNS).eq('user_id', userId);
+      let query = db.from('subtasks').select(SUBTASK_COLUMNS);
       if (ids) query = query.in('task_id', ids);
       const { data, error } = await query.order('id').range(from, from + PAGE - 1).returns<SubtaskRow[]>();
       fail('select subtasks', error);
@@ -117,21 +150,25 @@ function withTags(tasks: Task[], links: readonly Pick<TaskTagRow, 'task_id' | 't
   return tasks.map((t) => ({ ...t, tags: orderTaskTags(byTask.get(t.id) ?? []) }));
 }
 
-async function selectActivities({ db, userId }: Scope): Promise<ActivityRow[]> {
+async function selectActivities({ db }: Scope, taskIds: readonly string[]): Promise<ActivityRow[]> {
   const rows: ActivityRow[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await db
-      .from('task_activities')
-      .select(ACTIVITY_COLUMNS)
-      .eq('user_id', userId)
-      .order('at')
-      .order('seq')
-      .order('id')
-      .range(from, from + PAGE - 1)
-      .returns<ActivityRow[]>();
-    fail('select activities', error);
-    rows.push(...(data ?? []));
-    if ((data?.length ?? 0) < PAGE) break;
+  if (taskIds.length === 0) return rows;
+  const chunks = Array.from({ length: Math.ceil(taskIds.length / 100) }, (_, i) => taskIds.slice(i * 100, i * 100 + 100));
+  for (const ids of chunks) {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from('task_activities')
+        .select(ACTIVITY_COLUMNS)
+        .in('task_id', ids)
+        .order('at')
+        .order('seq')
+        .order('id')
+        .range(from, from + PAGE - 1)
+        .returns<ActivityRow[]>();
+      fail('select activities', error);
+      rows.push(...(data ?? []));
+      if ((data?.length ?? 0) < PAGE) break;
+    }
   }
   return rows;
 }
@@ -145,43 +182,54 @@ async function clearOccurrenceFollowup({ db, userId }: Scope, taskId: string): P
   fail('clear occurrence follow-up', (await db.rpc('clear_occurrence_followup', { p_task_id: taskId, p_user_id: userId })).error);
 }
 
-async function selectCompletions({ db, userId }: Scope): Promise<CompletionRow[]> {
+async function selectCompletions({ db }: Scope, taskIds: readonly string[]): Promise<CompletionRow[]> {
   const rows: CompletionRow[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await db
-      .from('task_completions')
-      .select(COMPLETION_COLUMNS)
-      .eq('user_id', userId)
-      .order('created_at')
-      .order('id')
-      .range(from, from + PAGE - 1)
-      .returns<CompletionRow[]>();
-    fail('select completions', error);
-    rows.push(...(data ?? []));
-    if ((data?.length ?? 0) < PAGE) break;
+  if (taskIds.length === 0) return rows;
+  const chunks = Array.from({ length: Math.ceil(taskIds.length / 100) }, (_, i) => taskIds.slice(i * 100, i * 100 + 100));
+  for (const ids of chunks) {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from('task_completions')
+        .select(COMPLETION_COLUMNS)
+        .in('task_id', ids)
+        .order('created_at')
+        .order('id')
+        .range(from, from + PAGE - 1)
+        .returns<CompletionRow[]>();
+      fail('select completions', error);
+      rows.push(...(data ?? []));
+      if ((data?.length ?? 0) < PAGE) break;
+    }
   }
   return rows;
 }
 
 export async function loadSnapshot(scope: Scope): Promise<Snapshot> {
   const { db, userId } = scope;
-  const [tasks, positions, subtasks, tags, links, completions, activities] = await Promise.all([
-    db.from('tasks').select(TASK_COLUMNS).eq('user_id', userId).returns<TaskRow[]>(),
+  const household = await loadHousehold(scope);
+  const [tasks, positions, tags] = await Promise.all([
+    db.from('tasks').select(TASK_COLUMNS).returns<TaskRow[]>(),
     db.from('task_positions').select('task_id,sort_key').eq('user_id', userId).eq('view_id', MAIN_VIEW_ID).returns<{ task_id: string; sort_key: string }[]>(),
-    selectSubtasks(scope),
     selectTags(scope),
-    selectTaskTags(scope),
-    selectCompletions(scope),
-    selectActivities(scope),
   ]);
   fail('select tasks', tasks.error);
   fail('select positions', positions.error);
+  const visible = (tasks.data ?? []).filter((row) => taskVisible(row, userId, household.householdId));
+  const ids = visible.map((row) => row.id);
+  const catalog = household.householdId ? sortTags([...tags, householdTag(household.householdId)]) : tags;
+  const [subtasks, links, completions, activities] = await Promise.all([
+    selectSubtasks(scope, ids),
+    selectTaskTags(scope, ids),
+    selectCompletions(scope, ids),
+    selectActivities(scope, ids),
+  ]);
   return {
-    tasks: withTags(withSubtasks((tasks.data ?? []).map(taskFromRow), subtasks), links, tags),
+    tasks: withTags(withSubtasks(visible.map(taskFromRow), subtasks), links, catalog).map(withHouseholdTag),
     positions: new Map((positions.data ?? []).map((p) => [p.task_id, p.sort_key])),
-    tags,
+    tags: catalog,
     completions: completions.map(completionFromRow),
     activities: activities.map(activityFromRow),
+    household,
   };
 }
 
@@ -253,9 +301,9 @@ export async function writeUndoOccurrence(scope: Scope, current: Task, plan: Und
   assertValid(plan.task);
   const { db, userId } = scope;
   if (plan.markUndone) {
-    fail('undo pass', (await db.from('task_completions').update({ undone_at: now }).eq('user_id', userId).eq('id', plan.completionId)).error);
+    fail('undo pass', (await db.from('task_completions').update({ undone_at: now }).eq('id', plan.completionId)).error);
   } else {
-    fail('undo occurrence', (await db.from('task_completions').delete().eq('user_id', userId).eq('id', plan.completionId)).error);
+    fail('undo occurrence', (await db.from('task_completions').delete().eq('id', plan.completionId)).error);
   }
   const patch = taskPatch(current, plan.task);
   if (Object.keys(patch).length > 0) await noteOccurrenceFollowup(scope, plan.task.id);
@@ -284,7 +332,7 @@ export async function writePositions({ db, userId }: Scope, writes: readonly Pos
   if (writes.length === 0) return;
   const { error } = await db
     .from('task_positions')
-    .upsert(writes.map((w) => ({ user_id: userId, view_id: MAIN_VIEW_ID, task_id: w.taskId, sort_key: w.sortKey })), { onConflict: 'view_id,task_id' });
+    .upsert(writes.map((w) => ({ user_id: userId, view_id: MAIN_VIEW_ID, task_id: w.taskId, sort_key: w.sortKey })), { onConflict: 'user_id,view_id,task_id' });
   fail('write positions', error);
 }
 
@@ -292,7 +340,7 @@ export async function writePositions({ db, userId }: Scope, writes: readonly Pos
 export async function writeChange(scope: Scope, taskId: string, plan: ChangePlan): Promise<void> {
   const { db, userId } = scope;
   if (Object.keys(plan.patch).length > 0) {
-    const { error } = await db.from('tasks').update(patchToRow(plan.patch)).eq('user_id', userId).eq('id', taskId);
+    const { error } = await db.from('tasks').update(patchToRow(plan.patch)).eq('id', taskId);
     fail('update task', error);
   }
   if (plan.clearPosition) {
@@ -303,7 +351,10 @@ export async function writeChange(scope: Scope, taskId: string, plan: ChangePlan
 }
 
 export async function insertTask(scope: Scope, task: Task, positions: readonly PositionWrite[]): Promise<Task> {
-  const { data, error } = await scope.db.from('tasks').insert(rowForInsert(task, scope.userId)).select(TASK_COLUMNS).single<TaskRow>();
+  const household = await loadHousehold(scope);
+  const shared = !!task.householdId || (task.tags ?? []).some((tag) => isHouseholdTag(tag, household.householdId));
+  const row = { ...task, ownerId: scope.userId, householdId: shared ? household.householdId : null, assigneeId: shared ? (task.assigneeId ?? null) : null };
+  const { data, error } = await scope.db.from('tasks').insert(rowForInsert(row, scope.userId)).select(TASK_COLUMNS).single<TaskRow>();
   fail('insert task', error);
   await writePositions(scope, positions);
   const subtasks = task.subtasks ?? [];
@@ -311,12 +362,12 @@ export async function insertTask(scope: Scope, task: Task, positions: readonly P
     const { error: subtaskError } = await scope.db.from('subtasks').insert(subtasks.map((s) => subtaskRow(s, task.id, scope.userId)));
     fail('insert subtasks', subtaskError);
   }
-  const tags = task.tags ?? [];
+  const tags = (task.tags ?? []).filter((tag) => !isHouseholdTag(tag, task.householdId ?? data!.household_id));
   if (tags.length > 0) {
     const { error: tagError } = await scope.db.from('task_tags').insert(taskTagRows(tags, task.id, scope.userId));
     fail('insert task tags', tagError);
   }
-  return { ...taskFromRow(data!), subtasks: sortSubtasks(subtasks), tags };
+  return withHouseholdTag({ ...taskFromRow(data!), subtasks: sortSubtasks(subtasks), tags });
 }
 
 /** One write to the tag list: create, rename or delete. Deleting also removes the tag from every task (the links cascade). */
@@ -336,13 +387,51 @@ export async function writeTagChange({ db, userId }: Scope, change: TagChange): 
 }
 
 /** One tag on or off a task: a single link row, so edits on two devices both survive. Adding a tag already there does nothing. */
-export async function writeTaskTagChange({ db, userId }: Scope, taskId: string, change: TaskTagChange): Promise<void> {
+export async function writeTaskTagChange(scope: Scope, taskId: string, change: TaskTagChange): Promise<void> {
+  const { db, userId } = scope;
+  const household = await loadHousehold(scope);
+  const householdId = household.householdId;
+  if (change.kind === 'attach' && isHouseholdTag(change.tag, householdId)) {
+    fail('share task', (await db.from('tasks').update({ household_id: householdId }).eq('id', taskId)).error);
+    return;
+  }
+  if (change.kind === 'detach' && householdId && change.tagId === householdId) {
+    fail('unshare task', (await db.from('tasks').update({ household_id: null, assignee_id: null }).eq('id', taskId)).error);
+    return;
+  }
   if (change.kind === 'attach') {
     const link = { user_id: userId, task_id: taskId, tag_id: change.tag.id };
-    fail('add tag', (await db.from('task_tags').upsert(link, { onConflict: 'task_id,tag_id', ignoreDuplicates: true })).error);
+    fail('add tag', (await db.from('task_tags').upsert(link, { onConflict: 'user_id,task_id,tag_id', ignoreDuplicates: true })).error);
     return;
   }
   fail('remove tag', (await db.from('task_tags').delete().eq('user_id', userId).eq('task_id', taskId).eq('tag_id', change.tagId)).error);
+}
+
+export async function writeAssignee(scope: Scope, taskId: string, assigneeId: string | null): Promise<void> {
+  const household = await loadHousehold(scope);
+  if (!household.householdId) throw new Error('No household');
+  const current = await scope.db.from('tasks').select('household_id').eq('id', taskId).maybeSingle<{ household_id: string | null }>();
+  fail('read task', current.error);
+  // No assignee on a personal task leaves it personal. Unclaiming a shared task keeps it shared.
+  if (assigneeId == null && !current.data?.household_id) return;
+  fail(
+    'assign task',
+    (await scope.db.from('tasks').update({ household_id: household.householdId, assignee_id: assigneeId }).eq('id', taskId)).error,
+  );
+}
+
+export async function addKid(scope: Scope, name: string): Promise<HouseholdMember> {
+  const household = await loadHousehold(scope);
+  if (!household.householdId) throw new Error('No household');
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Name is required');
+  const { data, error } = await scope.db
+    .from('household_members')
+    .insert({ household_id: household.householdId, display_name: trimmed })
+    .select('id,household_id,user_id,display_name')
+    .single<{ id: string; household_id: string; user_id: string | null; display_name: string }>();
+  fail('add kid', error);
+  return { id: data!.id, householdId: data!.household_id, userId: data!.user_id, displayName: data!.display_name };
 }
 
 /** One subtask write: a single row, so edits to different subtasks on two devices both survive. */
@@ -353,13 +442,13 @@ export async function writeSubtaskChange({ db, userId }: Scope, taskId: string, 
       fail('add subtask', (await table().insert(subtaskRow(change.subtask, taskId, userId))).error);
       return;
     case 'edit':
-      fail('edit subtask', (await table().update(change.patch).eq('user_id', userId).eq('task_id', taskId).eq('id', change.id)).error);
+      fail('edit subtask', (await table().update(change.patch).eq('task_id', taskId).eq('id', change.id)).error);
       return;
     case 'move':
-      fail('move subtask', (await table().update({ sort_key: change.sortKey }).eq('user_id', userId).eq('task_id', taskId).eq('id', change.id)).error);
+      fail('move subtask', (await table().update({ sort_key: change.sortKey }).eq('task_id', taskId).eq('id', change.id)).error);
       return;
     case 'remove':
-      fail('remove subtask', (await table().delete().eq('user_id', userId).eq('task_id', taskId).eq('id', change.id)).error);
+      fail('remove subtask', (await table().delete().eq('task_id', taskId).eq('id', change.id)).error);
       return;
   }
 }
@@ -367,7 +456,7 @@ export async function writeSubtaskChange({ db, userId }: Scope, taskId: string, 
 /** Delete forever: removes the row (and its files). The database writes a tombstone and queues the objects. */
 export async function deleteForever(scope: Scope, taskId: string): Promise<void> {
   const { db, userId } = scope;
-  const { error } = await db.from('tasks').delete().eq('user_id', userId).eq('id', taskId);
+  const { error } = await db.from('tasks').delete().eq('id', taskId);
   fail('delete task', error);
   await drainFileDeletions(scope);
 }
@@ -383,14 +472,16 @@ export interface SearchOptions {
 export async function searchTasks(scope: Scope, query: string, options: SearchOptions = {}): Promise<Task[]> {
   const { db, userId } = scope;
   const { data, error } = await db
-    .rpc('search_tasks', { query, include_completed: options.completed ?? false, flagged_only: options.flagged ?? false, tag_ids: [...(options.tagIds ?? [])] })
-    .eq('user_id', userId);
+    .rpc('search_tasks', { query, include_completed: options.completed ?? false, flagged_only: options.flagged ?? false, tag_ids: [...(options.tagIds ?? [])] });
   fail('search', error);
-  const tasks = ((data ?? []) as TaskRow[]).map(taskFromRow);
+  const household = await loadHousehold(scope);
+  const visible = ((data ?? []) as TaskRow[]).filter((row) => taskVisible(row, userId, household.householdId));
+  const tasks = visible.map(taskFromRow);
   if (tasks.length === 0) return tasks;
   const ids = tasks.map((t) => t.id);
   const [subtasks, links, tags] = await Promise.all([selectSubtasks(scope, ids), selectTaskTags(scope, ids), selectTags(scope)]);
-  return withTags(withSubtasks(tasks, subtasks), links, tags);
+  const catalog = household.householdId ? sortTags([...tags, householdTag(household.householdId)]) : tags;
+  return withTags(withSubtasks(tasks, subtasks), links, catalog).map(withHouseholdTag);
 }
 
 /**

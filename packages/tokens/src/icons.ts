@@ -48,6 +48,7 @@ export const icons = {
   close: { phosphor: 'X', sfSymbol: 'xmark' },
   offline: { phosphor: 'WifiSlash', sfSymbol: 'wifi.slash' },
   signOut: { phosphor: 'SignOut', sfSymbol: 'rectangle.portrait.and.arrow.right' },
+  assignee: { phosphor: 'User', sfSymbol: 'person' },
 } as const satisfies Record<string, IconSpec>;
 
 export type IconMeaning = keyof typeof icons;

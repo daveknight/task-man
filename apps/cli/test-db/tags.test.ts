@@ -51,6 +51,7 @@ beforeAll(async () => {
     if (res.error) throw res.error;
     otherId = res.data.user.id;
   }
+  await admin.from('household_members').delete().eq('user_id', otherId);
 });
 
 afterAll(async () => {

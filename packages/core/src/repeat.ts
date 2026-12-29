@@ -1,4 +1,5 @@
 import { addDays, addMonths, daysInMonth, isValidDate, weekdayOf } from './dates.ts';
+import { unclaimNextOccurrence } from './household.ts';
 import { resetSubtasks } from './subtasks.ts';
 import type { ISODate, RepeatEnds, RepeatFreq, RepeatMode, RepeatRule, Status, Subtask, Task, Weekday } from './types.ts';
 import type { ValidationIssue } from './validate.ts';
@@ -328,6 +329,8 @@ export interface OccurrenceSnapshot {
   subtasks: Subtask[];
   tagIds: string[];
   sortKey: string | null;
+  householdId?: string | null;
+  assigneeId?: string | null;
 }
 
 export type OccurrenceKind = 'done' | 'skip' | 'pass';
@@ -415,6 +418,8 @@ function snapshotOf(task: Task, sortKey: string | null): OccurrenceSnapshot {
     subtasks: (task.subtasks ?? []).map((s) => ({ ...s })),
     tagIds: (task.tags ?? []).map((t) => t.id),
     sortKey,
+    householdId: task.householdId ?? null,
+    assigneeId: task.assigneeId ?? null,
   };
 }
 
@@ -456,7 +461,7 @@ export function planOccurrence(input: OccurrenceInput): OccurrencePlan {
   const dueDate = next!;
   return {
     outcome: 'advance',
-    task: {
+    task: unclaimNextOccurrence({
       ...task,
       status: 'open',
       dueDate,
@@ -465,7 +470,7 @@ export function planOccurrence(input: OccurrenceInput): OccurrencePlan {
       completedAt: null,
       completedOn: null,
       subtasks: resetSubtasks(task.subtasks),
-    },
+    }),
     record,
     resetSubtaskIds: (task.subtasks ?? []).filter((s) => s.done).map((s) => s.id),
     clearPosition: true,
@@ -515,7 +520,9 @@ function sameTaskState(current: Task, expected: Task): boolean {
     date(current.deletedOn) === date(expected.deletedOn) &&
     sameRepeat(current.repeat, expected.repeat) &&
     sameSubtasks(current.subtasks, expected.subtasks) &&
-    stable((current.tags ?? []).map((t) => t.id)) === stable((expected.tags ?? []).map((t) => t.id))
+    stable((current.tags ?? []).map((t) => t.id)) === stable((expected.tags ?? []).map((t) => t.id)) &&
+    (current.householdId ?? null) === (expected.householdId ?? null) &&
+    (current.assigneeId ?? null) === (expected.assigneeId ?? null)
   );
 }
 
@@ -538,6 +545,8 @@ function taskFromSnapshot(current: Task, snap: OccurrenceSnapshot): Task {
     repeat: snap.repeat,
     subtasks: snap.subtasks.map((s) => ({ ...s })),
     tags,
+    householdId: snap.householdId ?? current.householdId ?? null,
+    assigneeId: snap.assigneeId ?? null,
   };
 }
 

@@ -102,8 +102,8 @@ A pasted token, if you prefer it for this app, is the section above: set `bearer
 | `task` | One task, by id, id prefix (4 or more characters), or title prefix |
 | `search` | Titles, descriptions, and tag names. Never Recently deleted. `tags` is AND |
 | `history` | Field changes, plus Done, Skipped and Expired, oldest first |
-| `create_task` | A new task. Optional description, status, flag, start, due, Hide until, repeat, tags, and subtasks |
-| `update_task` | Change any of those fields. Only the fields you send are written |
+| `create_task` | A new task. Optional description, status, flag, start, due, Hide until, repeat, tags, assignee, and subtasks. The Household tag shares the task |
+| `update_task` | Change any of those fields. Only the fields you send are written. `assign` names a household member, or `none` |
 | `complete_task` | Mark done. A repeat records the occurrence and advances |
 | `skip_task` | Skip the current occurrence of a repeat |
 | `undo_task` | Undo the latest Done, Skipped or Expired occurrence. Undo of a pass turns Expires after due date off. A one-off completed task is marked not done |

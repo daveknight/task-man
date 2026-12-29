@@ -5,7 +5,7 @@ import {
   uploadBlock,
   type Attachment,
 } from '@app/core';
-import type { Scope } from './repo.ts';
+import { loadHousehold, type Scope } from './repo.ts';
 
 const COLUMNS = 'id,task_id,storage_path,filename,mime,bytes,created_at';
 const REMOVE_CHUNK = 100;
@@ -50,11 +50,10 @@ export async function storageUsed({ db, userId }: Scope): Promise<number> {
 
 /** Files on one task, oldest first, each with a signed URL when Storage could make one. */
 export async function listAttachmentFiles(scope: Scope, taskId: string): Promise<AttachmentFile[]> {
-  const { db, userId } = scope;
+  const { db } = scope;
   const { data, error } = await db
     .from('attachments')
     .select(COLUMNS)
-    .eq('user_id', userId)
     .eq('task_id', taskId)
     .order('created_at')
     .order('id')
@@ -77,13 +76,17 @@ export async function listAttachmentFiles(scope: Scope, taskId: string): Promise
  * doesn't count toward the storage cap.
  */
 export async function addAttachment(scope: Scope, taskId: string, file: { name: string; type: string; size: number; body: Blob | ArrayBuffer | Uint8Array }): Promise<Attachment> {
-  const { db, userId } = scope;
+  const { db } = scope;
   const bytes = file.size;
   const block = uploadBlock(await storageUsed(scope), bytes);
   if (block) throw new Error(block);
 
+  const owner = await db.from('tasks').select('user_id').eq('id', taskId).single<{ user_id: string }>();
+  fail('read task owner', owner.error);
+  const ownerId = owner.data!.user_id;
+
   const id = crypto.randomUUID();
-  const path = attachmentPath(userId, taskId, id);
+  const path = attachmentPath(ownerId, taskId, id);
   const filename = cleanFilename(file.name);
   const mime = file.type.trim() || 'application/octet-stream';
   const uploaded = await db.storage.from(ATTACHMENTS_BUCKET).upload(path, file.body, { contentType: mime, upsert: false });
@@ -91,7 +94,7 @@ export async function addAttachment(scope: Scope, taskId: string, file: { name: 
 
   const inserted = await db
     .from('attachments')
-    .insert({ id, user_id: userId, task_id: taskId, storage_path: path, filename, mime, bytes })
+    .insert({ id, user_id: ownerId, task_id: taskId, storage_path: path, filename, mime, bytes })
     .select(COLUMNS)
     .single<AttachmentRow>();
   if (inserted.error) {
@@ -122,8 +125,8 @@ function uploadMessage(message: string): string {
 
 /** Remove one file. The row goes first, which queues the object; the queue is then drained. */
 export async function removeAttachment(scope: Scope, attachmentId: string): Promise<void> {
-  const { db, userId } = scope;
-  fail('remove file', (await db.from('attachments').delete().eq('user_id', userId).eq('id', attachmentId)).error);
+  const { db } = scope;
+  fail('remove file', (await db.from('attachments').delete().eq('id', attachmentId)).error);
   await drainFileDeletions(scope);
 }
 
@@ -131,25 +134,40 @@ export async function removeAttachment(scope: Scope, attachmentId: string): Prom
  * Delete every object in this user's queue through the Storage API, then drop the queue rows.
  * Direct SQL deletes are refused by Storage, because they would leave the bytes behind.
  */
-export async function drainFileDeletions({ db, userId }: Scope): Promise<void> {
+async function visibleDeletionPaths(scope: Scope): Promise<string[]> {
+  const { db, userId } = scope;
+  const household = await loadHousehold(scope);
   const paths: string[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('file_deletions').select('storage_path').eq('user_id', userId).order('storage_path').range(from, from + 999);
+    const { data, error } = await db.from('file_deletions').select('storage_path,user_id').order('storage_path').range(from, from + 999);
     fail('list files to remove', error);
-    const page = (data ?? []).map((row: { storage_path: string }) => row.storage_path);
-    paths.push(...page);
+    const page = (data ?? []) as { storage_path: string; user_id: string }[];
+    for (const row of page) {
+      if (row.user_id === userId) {
+        paths.push(row.storage_path);
+        continue;
+      }
+      const taskId = row.storage_path.split('/')[1];
+      if (!taskId || !household.householdId) continue;
+      const task = await db.from('tasks').select('household_id').eq('id', taskId).maybeSingle<{ household_id: string | null }>();
+      if (task.data?.household_id === household.householdId) paths.push(row.storage_path);
+    }
     if (page.length < 1000) break;
   }
+  return paths;
+}
+
+export async function drainFileDeletions(scope: Scope): Promise<void> {
+  const { db } = scope;
+  const paths = await visibleDeletionPaths(scope);
   for (let i = 0; i < paths.length; i += REMOVE_CHUNK) {
     const chunk = paths.slice(i, i + REMOVE_CHUNK);
     fail('remove files', (await db.storage.from(ATTACHMENTS_BUCKET).remove(chunk)).error);
-    fail('clear removed files', (await db.from('file_deletions').delete().eq('user_id', userId).in('storage_path', chunk)).error);
+    fail('clear removed files', (await db.from('file_deletions').delete().in('storage_path', chunk)).error);
   }
 }
 
 /** For tests and the CLI: the objects still waiting to be removed. */
-export async function pendingFileDeletions({ db, userId }: Scope): Promise<string[]> {
-  const { data, error } = await db.from('file_deletions').select('storage_path').eq('user_id', userId).order('storage_path');
-  fail('list files to remove', error);
-  return (data ?? []).map((row: { storage_path: string }) => row.storage_path);
+export async function pendingFileDeletions(scope: Scope): Promise<string[]> {
+  return visibleDeletionPaths(scope);
 }

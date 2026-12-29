@@ -75,6 +75,8 @@ export interface BoardActions {
   renameTag: (tag: Tag, name: string) => Promise<void>;
   /** Deletes a tag and removes it from every task. */
   deleteTag: (tag: Tag) => Promise<void>;
+  assign: (task: Task, assigneeId: string | null) => Promise<void>;
+  addKid: (name: string) => Promise<void>;
   remove: (task: Task) => void;
   removeForever: (task: Task) => void;
   /** Advances a repeating task past this occurrence without finishing it. */
@@ -308,6 +310,8 @@ export function BoardActionsProvider({
         const change = attempt(() => planRenameTag(writes.current().tags, tag.id, name));
         if (change) await writes.tagList(change).then(quiet, quiet);
       },
+      assign: (task, assigneeId) => writes.assign(task, assigneeId).then(quiet, quiet),
+      addKid: (name) => writes.kid(name).then(quiet, quiet),
       deleteTag: async (tag) => {
         const change = attempt(() => planDeleteTag(writes.current().tags, tag.id));
         if (change) await writes.tagList(change).then(quiet, quiet);

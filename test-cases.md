@@ -237,6 +237,14 @@ From Phase 2c. A read-only screen opened from Completed log in the board menu (S
 - [x] Empty: “Nothing finished yet.” – desktop 1440
 - [x] Phone: the log under the status bar, week header and rows full width, back returns to the board – phone
 
+## Household
+
+From household planner phase 1. The Household tag shares a task. Unclaimed shared tasks stay off the personal board. Assigning a login puts the task on that person's board.
+
+- [ ] Task sheet: Assignee, No assignee – desktop 1440, phone
+- [ ] Task sheet: Household tag on a shared task – desktop 1440
+- [ ] Board: assigned household task on the assignee's list – desktop 1440
+
 ## Search
 
 - [x] Search: query “pa” with results – desktop 1440

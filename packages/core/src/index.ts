@@ -7,6 +7,7 @@ export * from './capture.ts';
 export * from './completed-log.ts';
 export * from './dates.ts';
 export * from './history.ts';
+export * from './household.ts';
 export * from './list-format.ts';
 export * from './policy.ts';
 export * from './pass.ts';

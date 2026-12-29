@@ -88,6 +88,7 @@ interface UpdateInput {
   due?: string;
   hideUntil?: string;
   tags?: string[];
+  assign?: string;
   subtasks?: SubtaskInput;
   repeat?: RepeatInput;
   today?: string;
@@ -108,6 +109,7 @@ async function applyUpdate(scope: Scope, input: UpdateInput): Promise<Changed> {
     input.due !== undefined ||
     (input.hideUntil !== undefined && !statusTakesHideUntil) ||
     input.tags !== undefined ||
+    input.assign !== undefined ||
     repeat !== undefined ||
     (subtaskEdits !== undefined && Object.values(subtaskEdits).some((list) => list && list.length > 0));
   if (input.status === undefined && !hasEdit) throw new Error('update_task needs a field to change.');
@@ -128,6 +130,7 @@ async function applyUpdate(scope: Scope, input: UpdateInput): Promise<Changed> {
     ...(input.due !== undefined ? { due: input.due } : {}),
     ...(input.hideUntil !== undefined && !statusTakesHideUntil ? { hideUntil: input.hideUntil } : {}),
     ...(input.tags !== undefined ? { tags: tagsFlag(input.tags) } : {}),
+    ...(input.assign !== undefined ? { assign: input.assign } : {}),
     ...(repeat ? { repeat } : {}),
     ...(subtaskEdits ? { subtasks: subtaskEdits } : {}),
   });
@@ -279,7 +282,8 @@ export function createTaskServer(scope: Scope): McpServer {
         start: date.optional().describe('Only for an Open task.'),
         due: date.optional(),
         hideUntil: date.optional().describe('Only with status waiting. none, or leaving it out, is Don\'t hide.'),
-        tags: z.array(z.string()).optional().describe('Tag names. Ones that do not exist yet are created.'),
+        tags: z.array(z.string()).optional().describe('Tag names. Ones that do not exist yet are created. Household shares the task.'),
+        assign: z.string().optional().describe('A household member name, or none. Assigning shares the task.'),
         subtasks: z.array(z.string()).optional().describe('Subtask titles, in order.'),
         repeat: repeat.optional(),
         today: date.optional(),
@@ -299,6 +303,7 @@ export function createTaskServer(scope: Scope): McpServer {
           ...(input.expiresAfterDue ? { expiresAfterDue: true } : {}),
           ...(input.subtasks ? { subtasks: input.subtasks } : {}),
           ...(input.tags !== undefined ? { tags: tagsFlag(input.tags) } : {}),
+          ...(input.assign !== undefined ? { assign: input.assign } : {}),
           ...(rule ? { repeat: rule } : {}),
         }),
       );
@@ -309,7 +314,7 @@ export function createTaskServer(scope: Scope): McpServer {
     'update_task',
     {
       title: 'Update a task',
-      description: 'Change title, description, status, flag, Expires after due date, start, due, Hide until, repeat, tags, or subtasks. Only the fields you send are changed. Status changes clear the dates that no longer apply: going into Waiting or In Progress clears the start date, and leaving Waiting clears Hide until. Going into Waiting uses hideUntil (none, or leaving it out, is Don\'t hide). Tags replace the whole set. Start dates only apply to Ready and Upcoming tasks. Hide until only applies to Waiting tasks.',
+      description: 'Change title, description, status, flag, Expires after due date, start, due, Hide until, repeat, tags, assignee, or subtasks. Only the fields you send are changed. Status changes clear the dates that no longer apply: going into Waiting or In Progress clears the start date, and leaving Waiting clears Hide until. Going into Waiting uses hideUntil (none, or leaving it out, is Don\'t hide). Tags replace the whole set. Include Household to share the task. assign names a household member, or none. Start dates only apply to Ready and Upcoming tasks. Hide until only applies to Waiting tasks.',
       inputSchema: z.object({
         task: z.string().describe(TASK),
         title: z.string().optional(),
@@ -320,7 +325,8 @@ export function createTaskServer(scope: Scope): McpServer {
         start: date.optional(),
         due: date.optional(),
         hideUntil: date.optional().describe('Waiting only. none is Don\'t hide.'),
-        tags: z.array(z.string()).optional().describe('Replaces the task\'s tags. An empty list removes them.'),
+        tags: z.array(z.string()).optional().describe('Replaces the task\'s tags. An empty list removes them. Include Household to share the task.'),
+        assign: z.string().optional().describe('A household member name, or none. Assigning shares the task.'),
         subtasks: subtasks.optional(),
         repeat: repeat.optional(),
         today: date.optional(),

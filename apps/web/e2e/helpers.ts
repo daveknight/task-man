@@ -71,6 +71,8 @@ export interface CliTask {
   } | null;
   subtasks: { id: string; title: string; done: boolean; sortKey: string }[];
   tags: { id: string; name: string }[];
+  householdId?: string | null;
+  assigneeId?: string | null;
 }
 
 export interface CliTag {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { APP_NAME, CAPTURE_MAX_CHARS, localDate, resolveDate, type ISODate } from '@app/core';
-import { loadSnapshot } from '@app/data';
+import { addKid, loadSnapshot } from '@app/data';
 import { exportAll, importAll, type Backup, type BackupV1 } from './backup.ts';
 import { applyCapture, captureJson, fetchCaptureReply, formatCapture, recordedReply, reviewRecorded } from './capture.ts';
 import { loadBoard, loadCompletedLog, reset, seed } from './commands.ts';
@@ -47,13 +47,13 @@ Board and data:
 
 Tasks (<task> is an id, an id prefix of 4+ characters, or a title prefix):
   add "Title" [--desc text] [--start <date>] [--hide-until <date>] [--due <date>] [--status open|in_progress|waiting] [--flag] [--expires]
-              [--subtask "text" ...] [--tags a,b]
+              [--subtask "text" ...] [--tags a,b] [--assign <name>|none]
               [--repeat daily|weekly|monthly|yearly|weekdays|none] [--repeat-mode schedule|after_completion|dates]
               [--interval N] [--by-weekday mon,wed] [--monthly 31|last|2nd tue] [--dates d,d] [--start-offset N|none]
               [--ends never|<date>|count:N]
   show <task>                               fields, subtasks, placement and the actions the app offers
   edit <task> [--title t] [--desc text] [--start <date>|none] [--hide-until <date>|none] [--due <date>|none]
-              [--flag|--no-flag] [--expires|--no-expires] [--tags a,b]
+              [--flag|--no-flag] [--expires|--no-expires] [--tags a,b] [--assign <name>|none]
               [--repeat ...] [--repeat-mode ...] [--interval N] [--by-weekday mon,wed] [--monthly ...]
               [--dates d,d] [--start-offset N|none] [--ends ...]
               [--add-subtask "text" ...] [--done-subtask <subtask> ...] [--undone-subtask <subtask> ...]
@@ -80,6 +80,8 @@ Tasks (<task> is an id, an id prefix of 4+ characters, or a title prefix):
                                             propose tasks to add or change, and save nothing
   capture --example <id> [--apply]          replay a recorded reply from seed/capture-examples.json
   capture "note" --reply <file> [--apply]   replay a saved model reply instead of calling a provider
+  household                                 household members and display names
+  household add-kid <name>                  a named assignee with no login
   tags                                      every tag with how many tasks still to do have it
   tags rename <tag> <new name>              rename a tag on every task at once
   tags delete <tag>                         delete a tag and remove it from every task (the tasks stay)
@@ -162,6 +164,7 @@ async function main(argv: string[]): Promise<void> {
       'clear-due': { type: 'boolean', default: false },
       forever: { type: 'boolean', default: false },
       tags: { type: 'string' },
+      assign: { type: 'string' },
       tag: { type: 'string', multiple: true },
       repeat: { type: 'string' },
       'repeat-mode': { type: 'string' },
@@ -257,7 +260,7 @@ async function main(argv: string[]): Promise<void> {
     }
     case 'add':
       return printChanged(
-        await addTask(ctx, arg(0, 'a title'), { description: values.desc, start: values.start, hideUntil: values['hide-until'], due: values.due, status: values.status, flag: values.flag, expiresAfterDue, subtasks: values.subtask, tags: values.tags, repeat: repeat() }),
+        await addTask(ctx, arg(0, 'a title'), { description: values.desc, start: values.start, hideUntil: values['hide-until'], due: values.due, status: values.status, flag: values.flag, expiresAfterDue, subtasks: values.subtask, tags: values.tags, repeat: repeat(), assign: values.assign }),
         'Added',
       );
     case 'show': {
@@ -283,6 +286,7 @@ async function main(argv: string[]): Promise<void> {
           flag,
           expiresAfterDue,
           tags: values.tags,
+          assign: values.assign,
           repeat: repeat(),
           subtasks: {
             add: values['add-subtask'],
@@ -327,6 +331,20 @@ async function main(argv: string[]): Promise<void> {
     case 'purge-trash': {
       const ids = await purge(ctx);
       print({ today: day, purged: ids }, `Purged ${ids.length} task${ids.length === 1 ? '' : 's'} deleted before ${resolveDate('-30d', day)}.`);
+      return;
+    }
+    case 'household': {
+      const [action, ...rest] = args;
+      const snapshot = await loadSnapshot(ctx.scope);
+      if (action === 'add-kid') {
+        const name = rest.join(' ').trim();
+        if (!name) throw new Error('household add-kid needs a name.');
+        const kid = await addKid(ctx.scope, name);
+        print(kid, `Added ${kid.displayName}.`);
+        return;
+      }
+      if (action !== undefined) throw new Error(`Unknown household command "${action}" (add-kid).`);
+      print(snapshot.household.members, snapshot.household.members.map((m) => `${m.displayName}${m.userId ? '' : ' (no login)'}`).join('\n') || 'No household members.');
       return;
     }
     case 'tags': {
