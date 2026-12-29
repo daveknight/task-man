@@ -106,7 +106,7 @@ export function formatCompletedLog(log: CompletedLog): string {
       out.push(`  ${WEEKDAY_NAMES[weekdayOf(day.date)]} ${day.date}`);
       for (const entry of day.entries) {
         const due = entry.occurrenceDue ? `  — due ${shortDate(entry.occurrenceDue, today)}` : '';
-        const passed = entry.finish === 'passed' ? '  Passed' : '';
+        const passed = entry.finish === 'passed' ? '  Expired' : '';
         out.push(`    ${entry.id.slice(0, 8)}  ${entry.title}${due}${passed}`);
       }
     }

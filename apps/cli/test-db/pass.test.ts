@@ -44,7 +44,7 @@ describe('expires after due date', () => {
     expect(shown.task.dueDate).toBe('2026-11-17');
   });
 
-  it('passes the day after the due date, shows Passed in the log, and records history', async () => {
+  it('passes the day after the due date, shows Expired in the log, and records history', async () => {
     const created = await add('bill', { due: '2026-11-18', expiresAfterDue: true });
     expect(created.task.expiresAfterDue).toBe(true);
 
@@ -61,7 +61,7 @@ describe('expires after due date', () => {
     expect(entry).toMatchObject({ finish: 'passed', occurrenceDue: '2026-11-18', completedOn: NEXT });
 
     const history = (await historyTask(later, created.task.id)).filter(isOccurrenceHistory);
-    expect(history.map((row) => [row.kind, row.label, row.undoable])).toEqual([['pass', 'Passed', true]]);
+    expect(history.map((row) => [row.kind, row.label, row.undoable])).toEqual([['pass', 'Expired', true]]);
   });
 
   it('undo brings the occurrence back, turns the checkbox off, and keeps the pass in history', async () => {
@@ -85,7 +85,7 @@ describe('expires after due date', () => {
     expect(rows?.[0]?.undone_at).toBeTruthy();
 
     const history = await historyTask(later, created.task.id);
-    expect(history.filter(isOccurrenceHistory).map((row) => [row.kind, row.label, row.undoable])).toEqual([['pass', 'Passed', false]]);
+    expect(history.filter(isOccurrenceHistory).map((row) => [row.kind, row.label, row.undoable])).toEqual([['pass', 'Expired', false]]);
     expect(history.some((row) => !isOccurrenceHistory(row) && row.field === 'expiresAfterDue' && row.after === false)).toBe(true);
   });
 
@@ -108,7 +108,7 @@ describe('expires after due date', () => {
     expect(still.placement).not.toBe('completed');
   });
 
-  it('catches up missed repeating days, each recorded as Passed on the day after that due date', async () => {
+  it('catches up missed repeating days, each recorded as Expired on the day after that due date', async () => {
     const created = await add('catchup', { due: '2026-11-16', expiresAfterDue: true, repeat: { repeat: 'daily' } });
     const later = { ...ctx, today: NEXT, now: '2026-11-19T19:00:00.000Z' };
     const shown = await showTask(later, created.task.id);

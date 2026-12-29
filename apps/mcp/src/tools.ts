@@ -258,7 +258,7 @@ export function createTaskServer(scope: Scope): McpServer {
     'history',
     {
       title: 'Task history',
-      description: 'One task\'s history, oldest first: field changes, plus each Done, Skipped and Passed occurrence. A field change has no undo. The latest occurrence says whether it can still be undone.',
+      description: 'One task\'s history, oldest first: field changes, plus each Done, Skipped and Expired occurrence. A field change has no undo. The latest occurrence says whether it can still be undone.',
       inputSchema: z.object({ task: z.string().describe(TASK), today: date.optional() }),
       annotations: readOnly,
     },
@@ -364,7 +364,7 @@ export function createTaskServer(scope: Scope): McpServer {
     'undo_task',
     {
       title: 'Undo the latest occurrence',
-      description: 'Undo the latest Done, Skipped or Passed occurrence, restoring the dates and subtasks it left behind. Undo of a pass also turns Expires after due date off. It only works while the task has not been edited since. A one-off completed task is marked not done instead.',
+      description: 'Undo the latest Done, Skipped or Expired occurrence, restoring the dates and subtasks it left behind. Undo of a pass also turns Expires after due date off. It only works while the task has not been edited since. A one-off completed task is marked not done instead.',
       inputSchema: z.object({ task: z.string().describe(TASK), today: date.optional() }),
       annotations: { destructiveHint: false, openWorldHint: false },
     },

@@ -220,11 +220,11 @@ All desktop 1440 unless noted.
 
 ## Expires after due date
 
-The task sheet shows **Expires after due date** only when the task has a due date. Default off. The day after the due date the task passes, leaves the board, and the completed log shows **Passed**. Undo brings that occurrence back and turns the checkbox off.
+The task sheet shows **Expires after due date** only when the task has a due date. Default off. The day after the due date the task passes, leaves the board, and the completed log shows **Expired**. Undo brings that occurrence back and turns the checkbox off.
 
 - [ ] Task sheet with a due date: Expires after due date, off – desktop 1440, light and dark
 - [ ] Task sheet with no due date: the checkbox is absent – desktop 1440
-- [ ] Completed log: a passed task labeled Passed, not a done check – desktop 1440, light and dark
+- [ ] Completed log: a passed task labeled Expired, not a done check – desktop 1440, light and dark
 - [ ] After undo of a pass: the task is back on the board and the checkbox is off – desktop 1440
 
 ## Completed log

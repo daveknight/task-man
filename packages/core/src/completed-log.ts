@@ -79,7 +79,7 @@ function compareDateDesc(a: string, b: string): number {
  * A task in Trash is left out, and so is its history. A repeating task that has finished for good is
  * listed once, from its completion row, not again from `completedOn`. A completion with no
  * `completedOn` is left out rather than guessed from the timestamp. Skips are left out.
- * A pass is listed as Passed. An undone pass is left out.
+ * A pass is listed as Expired. An undone pass is left out.
  */
 export function buildCompletedLog(tasks: readonly Task[], completions: readonly CompletedLogRecord[], today: ISODate): CompletedLog {
   const byId = new Map(tasks.map((task) => [task.id, task]));

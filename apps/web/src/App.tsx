@@ -158,7 +158,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
       <div ref={appRef} className="flex min-h-dvh">
         <main className={`mx-auto flex min-h-dvh w-full max-w-2xl min-w-0 flex-col px-row-x pb-[max(2rem,env(safe-area-inset-bottom))] ${view === 'board' ? FAB_CLEARANCE : ''}`}>
           {view === 'log' ? (
-            <Toolbar title="Completed log" subtitle="Finished tasks, and tasks that passed after their due date." onBack={closeLog} />
+            <Toolbar title="Completed log" subtitle="Finished tasks, and tasks that expired after their due date." onBack={closeLog} />
           ) : view === 'trash' ? (
             <Toolbar title="Recently deleted" subtitle="Deleted tasks are removed for good after 30 days." onBack={() => setShowTrash(false)} />
           ) : (

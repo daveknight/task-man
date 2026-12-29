@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await openBoard(page);
 });
 
-test('the checkbox appears only with a due date, defaults off, and a pass shows as Passed', async ({ page }) => {
+test('the checkbox appears only with a due date, defaults off, and a pass shows as Expired', async ({ page }) => {
   await row(page, 'Schedule next drum lesson').click();
   const editor = page.locator('[data-slot=task-editor]');
   await expect(editor.getByRole('checkbox', { name: 'Expires after due date' })).toHaveCount(0);
@@ -28,7 +28,7 @@ test('the checkbox appears only with a due date, defaults off, and a pass shows 
   const passed = page.locator('[data-slot=log-row]', { hasText: 'Pass the parcel' });
   await expect(passed).toBeVisible();
   await expect(passed).toHaveAttribute('data-finish', 'passed');
-  await expect(passed.getByText('Passed', { exact: true })).toBeVisible();
+  await expect(passed.getByText('Expired', { exact: true })).toBeVisible();
 
   const log = cliJsonOn<{ weeks: { days: { entries: { title: string; finish: string }[] }[] }[] }>('2026-11-19', 'log');
   expect(log.weeks.flatMap((week) => week.days.flatMap((day) => day.entries)).find((entry) => entry.title === 'Pass the parcel')?.finish).toBe('passed');

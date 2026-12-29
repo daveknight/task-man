@@ -18,7 +18,7 @@ export function shouldPass(task: Task, today: ISODate): boolean {
 /**
  * Passes the current occurrence. The recorded day is the day after the due date, even when the
  * board notices later. A repeating task advances like a skip; a one-off is completed so it leaves
- * the board. The log reads the `pass` row and shows Passed, not Done.
+ * the board. The log reads the `pass` row and shows Expired, not Done.
  */
 export function planPass(input: {
   id: string;

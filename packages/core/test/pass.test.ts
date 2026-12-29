@@ -34,7 +34,7 @@ describe('expires after due date', () => {
     expect(shouldPass(task({ dueDate: null, expiresAfterDue: false }), '2026-11-19')).toBe(false);
   });
 
-  it('passes a one-off off the board and records Passed, not Done', () => {
+  it('passes a one-off off the board and records Expired, not Done', () => {
     const planned = planPass({ id: 'pass-1', task: task(), today: '2026-11-19', now: NOW, historyCount: 0, sortKey: 'pos' });
     expect(planned.outcome).toBe('end');
     expect(planned.record).toMatchObject({ kind: 'pass', occurrenceDue: '2026-11-18', completedOn: '2026-11-19' });
@@ -44,7 +44,7 @@ describe('expires after due date', () => {
     expect(log.weeks[0]?.days[0]?.entries[0]).toMatchObject({ title: 'Pay the bill', finish: 'passed', occurrenceDue: '2026-11-18' });
 
     const history = taskHistory(planned.task, [planned.record], 'pos').filter(isOccurrenceHistory);
-    expect(history[0]).toMatchObject({ kind: 'pass', action: 'passed', label: 'Passed', undoable: true });
+    expect(history[0]).toMatchObject({ kind: 'pass', action: 'passed', label: 'Expired', undoable: true });
   });
 
   it('advances a repeating task and leaves a repeating task without the checkbox overdue', () => {
@@ -68,7 +68,7 @@ describe('expires after due date', () => {
 
     const undone = { ...planned.record, undoneAt: NOW };
     const history = taskHistory(restored.task, [undone], 'pos').filter(isOccurrenceHistory);
-    expect(history[0]).toMatchObject({ kind: 'pass', label: 'Passed', undoable: false, undoneAt: NOW });
+    expect(history[0]).toMatchObject({ kind: 'pass', label: 'Expired', undoable: false, undoneAt: NOW });
     expect(buildCompletedLog([restored.task], [undone], '2026-11-19').weeks).toEqual([]);
   });
 

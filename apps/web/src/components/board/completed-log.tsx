@@ -47,7 +47,7 @@ function LogRow({ entry, task, today }: { entry: CompletedLogEntry; task: Task |
       <span data-slot="drag-handle-area" className="flex w-handle shrink-0 self-stretch" />
       {passed ? <LogPassed /> : <LogCheck />}
       <span className="sr-only">
-        {passed ? 'Passed' : 'Completed'} {entry.title}
+        {passed ? 'Expired' : 'Completed'} {entry.title}
         {due ? `, due ${dayLabel(due, today)}` : ''}
         {task?.flagged ? ', flagged' : ''}
       </span>
@@ -56,7 +56,7 @@ function LogRow({ entry, task, today }: { entry: CompletedLogEntry; task: Task |
       </span>
       {passed ? (
         <span data-slot="log-finish" className="optical-center shrink-0 text-footnote text-muted-foreground">
-          Passed
+          Expired
         </span>
       ) : null}
     </div>

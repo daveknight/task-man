@@ -63,7 +63,7 @@ export interface OccurrenceHistoryEntry extends HistoryBase {
   /** Stored kind. `done` finished that occurrence; `skip` moved past it; `pass` expired after the due date. */
   kind: 'done' | 'skip' | 'pass';
   /** The word the history view shows. */
-  label: 'Done' | 'Skipped' | 'Passed';
+  label: 'Done' | 'Skipped' | 'Expired';
   /** Set when a pass was undone. The pass stays on the timeline. */
   undoneAt: string | null;
   /** The occurrence's due date. A task can record each due date only once. */
@@ -408,7 +408,7 @@ export function taskHistory(
       at: record.completedAt,
       kind: record.kind,
       action: record.kind === 'skip' ? 'skipped' : record.kind === 'pass' ? 'passed' : 'completed',
-      label: record.kind === 'skip' ? 'Skipped' : record.kind === 'pass' ? 'Passed' : 'Done',
+      label: record.kind === 'skip' ? 'Skipped' : record.kind === 'pass' ? 'Expired' : 'Done',
       occurrenceDue: record.occurrenceDue,
       completedOn: record.completedOn,
       completedAt: record.completedAt,
@@ -446,7 +446,7 @@ function toCard(entries: TaskHistoryEntry[]): HistoryCard {
     return {
       id: first.id,
       at: first.at,
-      verb: first.kind === 'skip' ? 'skipped an occurrence' : first.kind === 'pass' ? (first.undoneAt ? 'passed an occurrence, then undone' : 'passed an occurrence') : 'completed an occurrence',
+      verb: first.kind === 'skip' ? 'skipped an occurrence' : first.kind === 'pass' ? (first.undoneAt ? 'expired an occurrence, then undone' : 'expired an occurrence') : 'completed an occurrence',
       lines: [],
       undoable: first.undoable,
       occurrence: first,

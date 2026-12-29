@@ -384,7 +384,7 @@ export const OCCURRENCE_ALREADY_SKIPPED = 'This occurrence was already skipped';
 
 export const OCCURRENCE_ALREADY_COMPLETED = 'This occurrence was already completed';
 
-export const OCCURRENCE_ALREADY_PASSED = 'This occurrence was already passed';
+export const OCCURRENCE_ALREADY_PASSED = 'This occurrence has already expired';
 
 /** The database's unique key rejected a second write of an occurrence the caller hadn't seen yet. */
 export const OCCURRENCE_ALREADY_RECORDED = 'This occurrence was already recorded';
