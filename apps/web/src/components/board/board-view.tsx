@@ -109,6 +109,8 @@ export interface BoardViewProps {
   expanded?: Partial<Record<Section | 'waiting_later', boolean>>;
   actionContext?: (task: Task) => ActionContext;
   selectedId?: string | null;
+  /** Home todos: no tags, assignee names, and Take. */
+  home?: boolean;
 }
 
 type RowProps = {
@@ -120,6 +122,7 @@ type RowProps = {
   ghost?: Move;
   /** This row is the same task arriving in its new list, growing in as the ghost folds away. */
   entering?: boolean;
+  home?: boolean;
 };
 
 /** The handle is the only place a drag starts, so the rest of the row stays free for clicking and editing. */
@@ -250,9 +253,11 @@ function SectionView({
   selectedId,
   dnd,
   dragging,
+  home,
 }: Omit<BoardViewProps, 'board' | 'positions'> & { section: BoardSection; dnd: boolean; dragging: boolean }) {
-  const [storedOpen, setOpen] = usePersistedBoolean(`board:open:${section.id}`, !section.collapsedByDefault);
-  const [storedLaterOpen, setLaterOpen] = usePersistedBoolean('board:open:waiting_later', false);
+  const prefix = home ? 'home' : 'board';
+  const [storedOpen, setOpen] = usePersistedBoolean(`${prefix}:open:${section.id}`, !section.collapsedByDefault);
+  const [storedLaterOpen, setLaterOpen] = usePersistedBoolean(`${prefix}:open:waiting_later`, false);
   const open = expanded?.[section.id] ?? storedOpen;
   const laterOpen = expanded?.waiting_later ?? storedLaterOpen;
   const later = section.later ?? [];
@@ -263,7 +268,7 @@ function SectionView({
   const Row = (task: Task, kind: 'sortable' | 'draggable' | 'plain', list: Section | 'waiting_later' = section.id) => {
     const move = moves.get(task.id);
     const ghost = move?.from === list ? move : undefined;
-    const props = { task, today, context: actionContext?.(task), selected: task.id === selectedId, ghost, entering: !!move && !ghost && move.phase === 'leave' };
+    const props = { task, today, context: actionContext?.(task), selected: task.id === selectedId, ghost, entering: !!move && !ghost && move.phase === 'leave', home };
     if (ghost) return <PlainRow key={`ghost:${task.id}`} {...props} />;
     return kind === 'sortable' ? <SortableRow key={task.id} {...props} /> : kind === 'draggable' ? <DraggableRow key={task.id} {...props} /> : <PlainRow key={task.id} {...props} />;
   };
@@ -445,6 +450,7 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
             <TaskRowContent
               task={active}
               today={props.today}
+              home={props.home}
               rowActions={actionsFor(active, props.today)}
               handle={
                 <span className="flex size-full cursor-grabbing items-center justify-center text-link">

@@ -1,4 +1,4 @@
-import { HOUSEHOLD_TAG_NAME, MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, householdTag, isHouseholdTag, orderTaskTags, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, type ActivityRecord, type ChangePlan, type HouseholdMember, type HouseholdViewer, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { HOME_VIEW_ID, HOUSEHOLD_TAG_NAME, MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, householdTag, isHouseholdTag, orderTaskTags, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, withUnclaimedRepeatExpires, type ActivityRecord, type ChangePlan, type HouseholdMember, type HouseholdViewer, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { drainFileDeletions } from './attachments.ts';
 import {
@@ -38,6 +38,8 @@ export interface Snapshot {
   tasks: Task[];
   /** Sort keys for the main board, by task id. */
   positions: Map<string, string>;
+  /** Sort keys for Home todos, by task id. Each person keeps their own order. */
+  homePositions: Map<string, string>;
   /** Every tag, in name order, including ones no task has. */
   tags: Tag[];
   /** Completions and skips, oldest first, so the last one for a task is the one undo restores. */
@@ -224,10 +226,13 @@ async function selectCompletions({ db }: Scope, taskIds: readonly string[]): Pro
 export async function loadSnapshot(scope: Scope): Promise<Snapshot> {
   const { db, userId } = scope;
   const household = await loadHousehold(scope);
-  const [tasks, positions, tags] = await Promise.all([
+  const [tasks, positions, homePositions, tags] = await Promise.all([
     selectAllPages('select tasks', (from, to) => db.from('tasks').select(TASK_COLUMNS).order('id').range(from, to).returns<TaskRow[]>()),
     selectAllPages('select positions', (from, to) =>
       db.from('task_positions').select('task_id,sort_key').eq('user_id', userId).eq('view_id', MAIN_VIEW_ID).order('task_id').range(from, to).returns<{ task_id: string; sort_key: string }[]>(),
+    ),
+    selectAllPages('select home positions', (from, to) =>
+      db.from('task_positions').select('task_id,sort_key').eq('user_id', userId).eq('view_id', HOME_VIEW_ID).order('task_id').range(from, to).returns<{ task_id: string; sort_key: string }[]>(),
     ),
     selectTags(scope),
   ]);
@@ -243,6 +248,7 @@ export async function loadSnapshot(scope: Scope): Promise<Snapshot> {
   return {
     tasks: withTags(withSubtasks(visible.map(taskFromRow), subtasks), links, catalog).map(withHouseholdTag),
     positions: new Map(positions.map((p) => [p.task_id, p.sort_key])),
+    homePositions: new Map(homePositions.map((p) => [p.task_id, p.sort_key])),
     tags: catalog,
     completions: completions.map(completionFromRow),
     activities: activities.map(activityFromRow),
@@ -326,17 +332,22 @@ export async function applyDuePasses(scope: Scope, today: ISODate, now: string =
 }
 
 /** Puts the task, its subtasks and its position back, then drops or marks the completion. Restore runs first so a failed restore can still be undone. */
-export async function writeUndoOccurrence(scope: Scope, current: Task, plan: UndoPlan, now: string = new Date().toISOString()): Promise<void> {
+export async function writeUndoOccurrence(scope: Scope, current: Task, plan: UndoPlan, now: string = new Date().toISOString(), viewId: string = MAIN_VIEW_ID): Promise<void> {
   assertValid(plan.task);
   const { db } = scope;
   const patch = taskPatch(current, plan.task);
   if (Object.keys(patch).length > 0) await noteOccurrenceFollowup(scope, plan.task.id);
   try {
-    await writeChange(scope, plan.task.id, {
-      patch,
-      positions: plan.sortKey ? [{ taskId: plan.task.id, sortKey: plan.sortKey }] : [],
-      clearPosition: plan.sortKey == null,
-    });
+    await writeChange(
+      scope,
+      plan.task.id,
+      {
+        patch,
+        positions: plan.sortKey ? [{ taskId: plan.task.id, sortKey: plan.sortKey }] : [],
+        clearPosition: plan.sortKey == null,
+      },
+      viewId,
+    );
   } catch (error) {
     if (Object.keys(patch).length > 0) await clearOccurrenceFollowup(scope, plan.task.id);
     throw error;
@@ -357,41 +368,46 @@ export async function writeUndoOccurrence(scope: Scope, current: Task, plan: Und
   }
 }
 
-export async function writePositions({ db, userId }: Scope, writes: readonly PositionWrite[]): Promise<void> {
+export async function writePositions({ db, userId }: Scope, writes: readonly PositionWrite[], viewId: string = MAIN_VIEW_ID): Promise<void> {
   if (writes.length === 0) return;
   const { error } = await db
     .from('task_positions')
-    .upsert(writes.map((w) => ({ user_id: userId, view_id: MAIN_VIEW_ID, task_id: w.taskId, sort_key: w.sortKey })), { onConflict: 'user_id,view_id,task_id' });
+    .upsert(writes.map((w) => ({ user_id: userId, view_id: viewId, task_id: w.taskId, sort_key: w.sortKey })), { onConflict: 'user_id,view_id,task_id' });
   fail('write positions', error);
 }
 
+async function clearPositions({ db, userId }: Scope, taskId: string, viewId?: string): Promise<void> {
+  let query = db.from('task_positions').delete().eq('user_id', userId).eq('task_id', taskId);
+  if (viewId) query = query.eq('view_id', viewId);
+  fail('clear position', (await query).error);
+}
+
 /** Writes a planned change: only the changed fields, then the position rows. */
-export async function writeChange(scope: Scope, taskId: string, plan: ChangePlan): Promise<void> {
-  const { db, userId } = scope;
+export async function writeChange(scope: Scope, taskId: string, plan: ChangePlan, viewId: string = MAIN_VIEW_ID): Promise<void> {
+  const { db } = scope;
   if (Object.keys(plan.patch).length > 0) {
     const { error } = await db.from('tasks').update(patchToRow(plan.patch)).eq('id', taskId);
     fail('update task', error);
   }
-  if (plan.clearPosition) {
-    const { error } = await db.from('task_positions').delete().eq('user_id', userId).eq('view_id', MAIN_VIEW_ID).eq('task_id', taskId);
-    fail('clear position', error);
-  }
-  await writePositions(scope, plan.positions);
+  if (plan.clearPosition) await clearPositions(scope, taskId);
+  await writePositions(scope, plan.positions, viewId);
 }
 
 export async function insertTask(scope: Scope, task: Task, positions: readonly PositionWrite[]): Promise<Task> {
   const household = await loadHousehold(scope);
   const shared = !!task.householdId || (task.tags ?? []).some((tag) => isHouseholdTag(tag, household.householdId));
-  const row = { ...task, ownerId: scope.userId, householdId: shared ? household.householdId : null, assigneeId: shared ? (task.assigneeId ?? null) : null };
+  const prepared = shared && household.householdId ? withUnclaimedRepeatExpires({ ...task, householdId: household.householdId, assigneeId: task.assigneeId ?? null }) : task;
+  const row = { ...prepared, ownerId: scope.userId, householdId: shared ? household.householdId : null, assigneeId: shared ? (prepared.assigneeId ?? null) : null };
   const { data, error } = await scope.db.from('tasks').insert(rowForInsert(row, scope.userId)).select(TASK_COLUMNS).single<TaskRow>();
   fail('insert task', error);
   await writePositions(scope, positions);
-  const subtasks = task.subtasks ?? [];
+  if (shared) await writePositions(scope, positions, HOME_VIEW_ID);
+  const subtasks = prepared.subtasks ?? [];
   if (subtasks.length > 0) {
     const { error: subtaskError } = await scope.db.from('subtasks').insert(subtasks.map((s) => subtaskRow(s, task.id, scope.userId)));
     fail('insert subtasks', subtaskError);
   }
-  const tags = (task.tags ?? []).filter((tag) => !isHouseholdTag(tag, task.householdId ?? data!.household_id));
+  const tags = (prepared.tags ?? []).filter((tag) => !isHouseholdTag(tag, prepared.householdId ?? data!.household_id));
   if (tags.length > 0) {
     const { error: tagError } = await scope.db.from('task_tags').insert(taskTagRows(tags, task.id, scope.userId));
     fail('insert task tags', tagError);
@@ -421,7 +437,13 @@ export async function writeTaskTagChange(scope: Scope, taskId: string, change: T
   const household = await loadHousehold(scope);
   const householdId = household.householdId;
   if (change.kind === 'attach' && isHouseholdTag(change.tag, householdId)) {
-    fail('share task', (await db.from('tasks').update({ household_id: householdId }).eq('id', taskId)).error);
+    const current = await db.from('tasks').select(TASK_COLUMNS).eq('id', taskId).maybeSingle<TaskRow>();
+    fail('read task', current.error);
+    const shared = current.data ? withUnclaimedRepeatExpires({ ...taskFromRow(current.data), householdId }) : null;
+    fail(
+      'share task',
+      (await db.from('tasks').update({ household_id: householdId, expires_after_due: !!shared?.expiresAfterDue && !!shared.dueDate }).eq('id', taskId)).error,
+    );
     return;
   }
   if (change.kind === 'detach' && householdId && change.tagId === householdId) {
@@ -439,13 +461,23 @@ export async function writeTaskTagChange(scope: Scope, taskId: string, change: T
 export async function writeAssignee(scope: Scope, taskId: string, assigneeId: string | null): Promise<void> {
   const household = await loadHousehold(scope);
   if (!household.householdId) throw new Error('No household');
-  const current = await scope.db.from('tasks').select('household_id').eq('id', taskId).maybeSingle<{ household_id: string | null }>();
+  const current = await scope.db.from('tasks').select(TASK_COLUMNS).eq('id', taskId).maybeSingle<TaskRow>();
   fail('read task', current.error);
   // No assignee on a personal task leaves it personal. Unclaiming a shared task keeps it shared.
   if (assigneeId == null && !current.data?.household_id) return;
+  const next = current.data
+    ? withUnclaimedRepeatExpires({ ...taskFromRow(current.data), householdId: household.householdId, assigneeId })
+    : null;
   fail(
     'assign task',
-    (await scope.db.from('tasks').update({ household_id: household.householdId, assignee_id: assigneeId }).eq('id', taskId)).error,
+    (await scope.db
+      .from('tasks')
+      .update({
+        household_id: household.householdId,
+        assignee_id: assigneeId,
+        expires_after_due: !!next?.expiresAfterDue && !!next.dueDate,
+      })
+      .eq('id', taskId)).error,
   );
 }
 

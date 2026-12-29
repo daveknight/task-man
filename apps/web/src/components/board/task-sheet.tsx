@@ -169,7 +169,7 @@ function useDraft(value: string, save: (value: string) => void) {
 }
 
 /** Everything in the sheet: header actions, title, the Waiting actions, dates and the description. */
-export function TaskEditor({ task, today, onClose, sheet = false }: { task: Task; today: ISODate; onClose?: () => void; sheet?: boolean }) {
+export function TaskEditor({ task, today, onClose, sheet = false, hideTags = false }: { task: Task; today: ISODate; onClose?: () => void; sheet?: boolean; hideTags?: boolean }) {
   const actions = useBoardActions();
   const online = useOnline();
   const rowActions = actionsFor(task, today, { recurring: task.repeat != null });
@@ -343,7 +343,7 @@ export function TaskEditor({ task, today, onClose, sheet = false }: { task: Task
         ) : null}
         <RepeatField task={task} today={today} />
         <AssigneeField task={task} />
-        <TagsField task={task} />
+        {!hideTags && <TagsField task={task} />}
       </RowList>
 
       <SubtasksCard task={task} />
@@ -371,7 +371,7 @@ export function TaskEditor({ task, today, onClose, sheet = false }: { task: Task
  * The detail pane beside the board on wide screens. It slides in from the right when a task is selected
  * and out again when the selection clears, showing the last task meanwhile. Nothing renders when closed.
  */
-export function TaskPane({ task, today, onClose }: { task: Task | null; today: ISODate; onClose: () => void }) {
+export function TaskPane({ task, today, onClose, hideTags = false }: { task: Task | null; today: ISODate; onClose: () => void; hideTags?: boolean }) {
   const [shown, setShown] = useState(task);
   if (task && task !== shown) setShown(task);
   const open = !!task;
@@ -400,7 +400,7 @@ export function TaskPane({ task, today, onClose }: { task: Task | null; today: I
       onTransitionEnd={(e) => e.target === e.currentTarget && !open && setShown(null)}
     >
       <div className="flex h-full w-[400px] flex-col border-l border-border" inert={!open}>
-        <TaskEditor key={shown.id} task={shown} today={today} onClose={onClose} />
+        <TaskEditor key={shown.id} task={shown} today={today} onClose={onClose} hideTags={hideTags} />
       </div>
     </aside>
   );
@@ -411,7 +411,7 @@ export function TaskPane({ task, today, onClose }: { task: Task | null; today: I
  * mid-width windows, and a bottom sheet on phones. A phone sheet whose content is taller
  * than 75% of the screen fills it instead.
  */
-export function TaskSheet({ task, today, open, onOpenChange }: { task: Task | null; today: ISODate; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function TaskSheet({ task, today, open, onOpenChange, hideTags = false }: { task: Task | null; today: ISODate; open: boolean; onOpenChange: (open: boolean) => void; hideTags?: boolean }) {
   const wide = useMediaQuery(WIDE_QUERY);
   const [fill, setFill] = useState(false);
   const stopWatch = useRef<(() => void) | null>(null);
@@ -457,7 +457,7 @@ export function TaskSheet({ task, today, open, onOpenChange }: { task: Task | nu
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent side="right" showCloseButton={false} className="w-full gap-0 bg-background sm:max-w-md">
           <SheetTitle className="sr-only">{task.title}</SheetTitle>
-          <TaskEditor key={task.id} task={task} today={today} onClose={() => onOpenChange(false)} />
+          <TaskEditor key={task.id} task={task} today={today} onClose={() => onOpenChange(false)} hideTags={hideTags} />
         </SheetContent>
       </Sheet>
     );
@@ -470,7 +470,7 @@ export function TaskSheet({ task, today, open, onOpenChange }: { task: Task | nu
         className="bg-background data-[fill=full]:h-dvh data-[fill=full]:max-h-dvh data-[fill=full]:rounded-none data-[fill=full]:border-t-0 data-[fill=full]:pt-[env(safe-area-inset-top)]"
       >
         <DrawerTitle className="sr-only">{task.title}</DrawerTitle>
-        <TaskEditor key={task.id} task={task} today={today} sheet onClose={fill ? () => onOpenChange(false) : undefined} />
+        <TaskEditor key={task.id} task={task} today={today} sheet hideTags={hideTags} onClose={fill ? () => onOpenChange(false) : undefined} />
       </DrawerContent>
     </Drawer>
   );

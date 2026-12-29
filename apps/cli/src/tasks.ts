@@ -14,6 +14,7 @@ import {
   findMemberByName,
   householdTag,
   isHouseholdTagName,
+  shareTask,
   unshareTask,
   planAddSubtask,
   planChange,
@@ -193,7 +194,7 @@ export async function addTask(ctx: Context, title: string, options: AddOptions):
     const plan = planTaskTags(snapshot.tags.filter((tag) => !isHouseholdTagName(tag.name)), [], personal, () => crypto.randomUUID());
     for (const create of plan.creates) await writeTagChange(ctx.scope, create);
     task.tags = plan.tags;
-    if (share && snapshot.household.householdId) task = { ...task, householdId: snapshot.household.householdId, tags: [...(task.tags ?? []), householdTag(snapshot.household.householdId)] };
+    if (share && snapshot.household.householdId) task = shareTask(task, snapshot.household.householdId);
   }
   if (options.assign !== undefined) task = applyAssign(snapshot, task, options.assign);
   const positions = planNewTask(snapshot.tasks, snapshot.positions, task, ctx.today);
@@ -361,7 +362,7 @@ export async function editTask(ctx: Context, ref: string, options: EditOptions):
   const tagPlan = personalNames === undefined ? null : planTaskTags(personalCatalog, personalCurrent, personalNames, () => crypto.randomUUID());
   if (tagPlan && before.deletedAt && (tagPlan.attach.length > 0 || tagPlan.detach.length > 0)) throw new Error('Tags of a task in Recently deleted can\'t be changed; restore it first');
   if (options.assign !== undefined) after = applyAssign(snapshot, after, options.assign);
-  else if (names && share && snapshot.household.householdId) after = { ...after, householdId: snapshot.household.householdId };
+  else if (names && share && snapshot.household.householdId) after = shareTask(after, snapshot.household.householdId);
   else if (names && !share && before.householdId) after = unshareTask(after);
   const result = await commit(ctx, snapshot, before, after, undefined, note);
   if (options.assign !== undefined) await writeAssignee(ctx.scope, before.id, after.assigneeId ?? null);

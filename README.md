@@ -43,6 +43,7 @@ To see the real login screen locally, open http://127.0.0.1:5179/?autosignin=off
 seed [--file seed/tasks.json] [--reset]   load fixtures, dates relative to today
 reset                                     wipe all data for the dev user
 board [--completed] [--trash]             the main view, grouped and ordered like the app
+home                                      Home todos, grouped and ordered like the app
 log                                       what you finished, by week and day, newest first
 export / import <file> [--reset]          JSON backup and restore
 add "Title" [--desc] [--start] [--hide-until] [--due] [--status] [--flag] [--expires] [--subtask "x" ...] [--tags a,b]

@@ -1,4 +1,4 @@
-import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, assignTask, isHouseholdTag, localDate, planChange, planNewTask, shareTask, unshareTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, assignTask, HOME_VIEW_ID, isHouseholdTag, localDate, MAIN_VIEW_ID, planChange, planNewTask, shareTask, unshareTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
 import { addKid, applyDuePasses, deleteForever, drainFileDeletions, insertTask, loadSnapshot, searchTasks, writeAssignee, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type SearchOptions, type Snapshot } from '@app/data';
 import { pinnedToday } from '@/lib/today';
 import { keepPreviousData, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -69,15 +69,16 @@ export interface ChangeOptions {
  * Writes through `@app/data` with an optimistic update: the board changes at once, and a failed
  * write rolls back with an error toast. Offline, nothing is written: the board is read-only.
  */
-export function useTaskWrites(today: ISODate) {
+export function useTaskWrites(today: ISODate, home = false) {
   const client = useQueryClient();
   const { userId } = useAuth();
   const snapshotKey = snapshotQueryKey(userId);
+  const viewId = home ? HOME_VIEW_ID : MAIN_VIEW_ID;
 
   const current = useCallback((): Snapshot => {
     const raw = client.getQueryData<Snapshot>(snapshotKey);
-    if (!raw) return displayedSnapshot(loadedSnapshot());
-    return { ...raw, activities: raw.activities ?? [] };
+    const snapshot = raw ?? displayedSnapshot(loadedSnapshot());
+    return { ...snapshot, activities: snapshot.activities ?? [], homePositions: snapshot.homePositions ?? new Map() };
   }, [client, snapshotKey]);
 
   const run = useCallback(
@@ -115,22 +116,33 @@ export function useTaskWrites(today: ISODate) {
   const change = useCallback(
     async (before: Task, after: Task, options: ChangeOptions = {}) => {
       const snapshot = current();
-      const plan = planChange(snapshot.tasks, snapshot.positions, before, after, today, options.drop);
-      await run({ ...applyPlan(snapshot.tasks, snapshot.positions, after, plan), tags: snapshot.tags, completions: snapshot.completions, activities: snapshot.activities, household: snapshot.household }, (s) => writeChange(s, after.id, plan));
+      const positions = home ? snapshot.homePositions : snapshot.positions;
+      const plan = planChange(snapshot.tasks, positions, before, after, today, options.drop);
+      const applied = applyPlan(snapshot.tasks, positions, after, plan);
+      const next = home
+        ? { ...snapshot, tasks: applied.tasks, homePositions: applied.positions }
+        : { ...snapshot, tasks: applied.tasks, positions: applied.positions };
+      await run(next, (s) => writeChange(s, after.id, plan, viewId));
     },
-    [current, run, today],
+    [current, home, run, today, viewId],
   );
 
   const add = useCallback(
     async (task: Task) => {
       const snapshot = current();
-      const positions = planNewTask(snapshot.tasks, snapshot.positions, task, today);
-      const next = new Map(snapshot.positions);
-      for (const w of positions) next.set(w.taskId, w.sortKey);
-      const optimistic = { ...task, createdAt: new Date().toISOString() };
-      await run({ tasks: [...snapshot.tasks, optimistic], positions: next, tags: snapshot.tags, completions: snapshot.completions, activities: snapshot.activities, household: snapshot.household }, (s) => insertTask(s, task, positions));
+      const householdId = snapshot.household.householdId;
+      const created = home && householdId ? shareTask(task, householdId) : task;
+      const positions = planNewTask(home ? snapshot.tasks.filter((row) => row.householdId) : snapshot.tasks, home ? snapshot.homePositions : snapshot.positions, created, today);
+      const nextMain = new Map(snapshot.positions);
+      const nextHome = new Map(snapshot.homePositions);
+      for (const w of positions) {
+        if (home || created.householdId) nextHome.set(w.taskId, w.sortKey);
+        if (!home) nextMain.set(w.taskId, w.sortKey);
+      }
+      const optimistic = { ...created, createdAt: new Date().toISOString() };
+      await run({ ...snapshot, tasks: [...snapshot.tasks, optimistic], positions: nextMain, homePositions: nextHome }, (s) => insertTask(s, created, positions));
     },
-    [current, run, today],
+    [current, home, run, today],
   );
 
   /** One subtask write. It builds on the task as the board has it now, so quick edits one after another all land. */
@@ -180,9 +192,13 @@ export function useTaskWrites(today: ISODate) {
     async (before: Task, plan: OccurrencePlan) => {
       const snapshot = current();
       const positions = new Map(snapshot.positions);
-      if (plan.clearPosition) positions.delete(plan.task.id);
+      const homePositions = new Map(snapshot.homePositions);
+      if (plan.clearPosition) {
+        positions.delete(plan.task.id);
+        homePositions.delete(plan.task.id);
+      }
       const tasks = snapshot.tasks.map((t) => (t.id === plan.task.id ? plan.task : t));
-      await run({ ...snapshot, tasks, positions, completions: [...snapshot.completions, plan.record] }, (s) => writeOccurrence(s, before, plan));
+      await run({ ...snapshot, tasks, positions, homePositions, completions: [...snapshot.completions, plan.record] }, (s) => writeOccurrence(s, before, plan));
     },
     [current, run],
   );
@@ -191,23 +207,27 @@ export function useTaskWrites(today: ISODate) {
     async (currentTask: Task, plan: UndoPlan) => {
       const snapshot = current();
       const positions = new Map(snapshot.positions);
-      if (plan.sortKey) positions.set(plan.task.id, plan.sortKey);
-      else positions.delete(plan.task.id);
+      const homePositions = new Map(snapshot.homePositions);
+      const active = home ? homePositions : positions;
+      if (plan.sortKey) active.set(plan.task.id, plan.sortKey);
+      else active.delete(plan.task.id);
       const tasks = snapshot.tasks.map((t) => (t.id === plan.task.id ? plan.task : t));
       const completions = plan.markUndone
         ? snapshot.completions.map((c) => (c.id === plan.completionId ? { ...c, undoneAt: new Date().toISOString() } : c))
         : snapshot.completions.filter((c) => c.id !== plan.completionId);
-      await run({ ...snapshot, tasks, positions, completions }, (s) => writeUndoOccurrence(s, currentTask, plan));
+      await run({ ...snapshot, tasks, positions, homePositions, completions }, (s) => writeUndoOccurrence(s, currentTask, plan, undefined, viewId));
     },
-    [current, run],
+    [current, home, run, viewId],
   );
 
   const remove = useCallback(
     async (task: Task) => {
       const snapshot = current();
       const positions = new Map(snapshot.positions);
+      const homePositions = new Map(snapshot.homePositions);
       positions.delete(task.id);
-      await run({ ...snapshot, tasks: snapshot.tasks.filter((t) => t.id !== task.id), positions }, (s) => deleteForever(s, task.id));
+      homePositions.delete(task.id);
+      await run({ ...snapshot, tasks: snapshot.tasks.filter((t) => t.id !== task.id), positions, homePositions }, (s) => deleteForever(s, task.id));
     },
     [current, run],
   );
@@ -232,7 +252,12 @@ export function useTaskWrites(today: ISODate) {
     [current, run],
   );
 
-  return useMemo(() => ({ change, add, subtask, taskTag, tagList, occur, undoOccurrence, remove, assign, kid, current }), [change, add, subtask, taskTag, tagList, occur, undoOccurrence, remove, assign, kid, current]);
+  const viewPositions = useCallback(() => {
+    const snapshot = current();
+    return home ? snapshot.homePositions : snapshot.positions;
+  }, [current, home]);
+
+  return useMemo(() => ({ change, add, subtask, taskTag, tagList, occur, undoOccurrence, remove, assign, kid, current, viewPositions, home }), [change, add, subtask, taskTag, tagList, occur, undoOccurrence, remove, assign, kid, current, viewPositions, home]);
 }
 
 export type TaskWrites = ReturnType<typeof useTaskWrites>;

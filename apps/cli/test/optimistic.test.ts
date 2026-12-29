@@ -12,6 +12,7 @@ function snap(titles: Record<string, string>): Snapshot {
   return {
     tasks: Object.entries(titles).map(([id, title]) => task(id, title)),
     positions: new Map(),
+    homePositions: new Map(),
     tags: [],
     completions: [],
     activities: [],

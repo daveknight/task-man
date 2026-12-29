@@ -17,8 +17,11 @@ import {
   startForDue,
   waitPresets,
   waitUntil,
+  onHomeTodos,
+  onPersonalBoard,
   withRepeat,
   type ActionGroup,
+  type HouseholdViewer,
   type ISODate,
   type PositionWrite,
   type Preset,
@@ -33,7 +36,7 @@ import {
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import type { TaskWrites } from '@/data/board-data';
+import { useSnapshot, type TaskWrites } from '@/data/board-data';
 import { longDate, shortDate } from '@/lib/day-label';
 import { cancelMove, canAnimateMoves, flashDropped, hasMove, leaveThen, pulse, startMove, type MoveSource } from '@/lib/transient';
 import { PresetPanel, type PresetGroup } from './preset-panel';
@@ -83,6 +86,8 @@ export interface BoardActions {
   skip: (task: Task) => void;
   /** Undoes the latest completion or skip, when the task hasn't been edited since. */
   undoLatest: (task: Task) => void;
+  /** Who is signed in, and the household they can assign. */
+  household: HouseholdViewer;
 }
 
 const BoardActionsContext = createContext<BoardActions | null>(null);
@@ -112,8 +117,9 @@ function attempt<T>(plan: () => T): T | null {
 }
 
 /** Where a task sits in the board, Completed included, so a ghost can hold its place while it leaves. */
-function placementOf(task: Task, snapshot: ReturnType<TaskWrites['current']>, today: ISODate): { from: MoveSource; index: number } | null {
-  const board = buildBoard(snapshot.tasks, snapshot.positions, today, { showCompleted: true });
+function placementOf(task: Task, snapshot: ReturnType<TaskWrites['current']>, positions: ReadonlyMap<string, string>, today: ISODate, home: boolean): { from: MoveSource; index: number } | null {
+  const tasks = home ? snapshot.tasks.filter((row) => onHomeTodos(row)) : snapshot.tasks.filter((row) => onPersonalBoard(row, snapshot.household));
+  const board = buildBoard(tasks, positions, today, { showCompleted: true });
   for (const section of board.sections) {
     const index = section.tasks.findIndex((t) => t.id === task.id);
     if (index !== -1) return { from: section.id, index };
@@ -136,6 +142,7 @@ export function BoardActionsProvider({
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const close = () => setPending(null);
+  const household = useSnapshot().data?.household ?? { userId: '', memberId: null, householdId: null, members: [] };
 
   const commit = useCallback(
     (before: Task, after: Task, drop?: DropPlanner, note?: string) =>
@@ -166,7 +173,7 @@ export function BoardActionsProvider({
   const flip = useCallback(
     (before: Task, after: Task, onSaved?: () => void, write?: () => Promise<void>) => {
       const rapid = hasMove(before.id);
-      const place = !rapid && canAnimateMoves() ? placementOf(before, writes.current(), today) : null;
+      const place = !rapid && canAnimateMoves() ? placementOf(before, writes.current(), writes.viewPositions(), today, writes.home) : null;
       if (rapid) cancelMove(before.id);
       if (place) startMove({ after, ...place });
       const run = write ?? (() => writes.change(before, after));
@@ -181,7 +188,7 @@ export function BoardActionsProvider({
       const task = snap.tasks.find((t) => t.id === taskId);
       if (!task) return;
       try {
-        const plan = planUndoOccurrence(task, record, historyCount, snap.positions.get(taskId) ?? null);
+        const plan = planUndoOccurrence(task, record, historyCount, writes.viewPositions().get(taskId) ?? null);
         const write = () => writes.undoOccurrence(task, plan);
         if (task.completedAt) flip(task, plan.task, undefined, write);
         else void write().catch(quiet);
@@ -206,7 +213,7 @@ export function BoardActionsProvider({
           on: today,
           now: new Date().toISOString(),
           historyCount,
-          sortKey: snap.positions.get(task.id) ?? null,
+          sortKey: writes.viewPositions().get(task.id) ?? null,
           prior,
         });
       } catch (error) {
@@ -334,8 +341,9 @@ export function BoardActionsProvider({
         const record = active.at(-1);
         if (record) undoOccurrence(task.id, record, active.length - 1);
       },
+      household,
     };
-  }, [commit, flip, occur, onOpen, setStatus, today, undoOccurrence, writes]);
+  }, [commit, flip, household, occur, onOpen, setStatus, today, undoOccurrence, writes]);
 
   return (
     <BoardActionsContext.Provider value={actions}>

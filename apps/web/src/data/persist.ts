@@ -73,7 +73,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister: scopedPersister(),
   // Also the query gcTime, so it has to stay under setTimeout's limit of about 24.8 days.
   maxAge: 1000 * 60 * 60 * 24 * 7,
-  buster: 'v4',
+  buster: 'v5',
   dehydrateOptions: {
     shouldDehydrateQuery: (query) => query.queryKey[0] === 'snapshot' && query.state.status === 'success' && query.queryKey[1] === persistUserId,
   },

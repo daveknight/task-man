@@ -39,6 +39,21 @@ export function isShared(task: Pick<Task, 'householdId'>): boolean {
   return !!task.householdId;
 }
 
+/** Home todos are the household's shared tasks. */
+export function onHomeTodos(task: Pick<Task, 'householdId' | 'deletedAt'>): boolean {
+  return !!task.householdId && !task.deletedAt;
+}
+
+/**
+ * An unclaimed repeating household task expires the day after its due date.
+ * Claimed repeats keep whatever Expires after due date the person set.
+ */
+export function withUnclaimedRepeatExpires<T extends Task>(task: T): T {
+  if (!task.householdId || task.assigneeId || !task.repeat || !task.dueDate) return task;
+  if (task.expiresAfterDue) return task;
+  return { ...task, expiresAfterDue: true };
+}
+
 export function assigneeOf(task: Pick<Task, 'assigneeId'>, members: readonly HouseholdMember[]): HouseholdMember | undefined {
   if (!task.assigneeId) return undefined;
   return members.find((member) => member.id === task.assigneeId);
@@ -60,15 +75,25 @@ export function onPersonalTrash(task: Pick<Task, 'ownerId' | 'householdId'>, vie
   return task.householdId === viewer.householdId;
 }
 
+/**
+ * The completed log includes this person's board, and household tasks even when
+ * unclaimed, so a pass still shows as Expired after the next occurrence is unclaimed.
+ */
+export function onCompletedLog(task: Pick<Task, 'ownerId' | 'householdId' | 'assigneeId' | 'completedAt' | 'deletedAt'>, viewer: HouseholdViewer): boolean {
+  if (onPersonalBoard(task, viewer)) return true;
+  if (task.householdId && task.householdId === viewer.householdId && !task.deletedAt) return true;
+  return !!task.completedAt && onPersonalTrash(task, viewer);
+}
+
 /** Puts the Household tag on, which shares the task. */
 export function shareTask<T extends Task>(task: T, householdId: string): T {
   const tag = householdTag(householdId);
   const tags = task.tags ?? [];
-  return {
+  return withUnclaimedRepeatExpires({
     ...task,
     householdId,
     tags: tags.some((item) => item.id === tag.id) ? tags : [...tags, tag],
-  };
+  });
 }
 
 /** Takes the Household tag off. The task is personal again, and the assignee is cleared. */
@@ -87,13 +112,18 @@ export function unshareTask<T extends Task>(task: T): T {
  * when they have a login.
  */
 export function assignTask<T extends Task>(task: T, householdId: string, assigneeId: string | null): T {
-  return { ...shareTask(task, householdId), assigneeId };
+  return withUnclaimedRepeatExpires({ ...shareTask(task, householdId), assigneeId });
+}
+
+/** Take assigns the signed-in person's household membership. */
+export function takeTask<T extends Task>(task: T, householdId: string, memberId: string): T {
+  return assignTask(task, householdId, memberId);
 }
 
 /** After a repeating household occurrence finishes, the next one is unclaimed. */
 export function unclaimNextOccurrence<T extends Task>(task: T): T {
   if (!task.householdId) return task;
-  return { ...task, assigneeId: null };
+  return withUnclaimedRepeatExpires({ ...task, assigneeId: null });
 }
 
 export function findMemberByName(members: readonly HouseholdMember[], name: string): HouseholdMember | undefined {

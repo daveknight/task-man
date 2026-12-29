@@ -1,4 +1,4 @@
-import { APP_NAME, buildBoard, buildCompletedLog, onPersonalBoard, onPersonalTrash, type Task } from '@app/core';
+import { APP_NAME, buildBoard, buildCompletedLog, onCompletedLog, onHomeTodos, onPersonalBoard, onPersonalTrash, type Task } from '@app/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './auth/auth-gate.tsx';
 import { OverlayHistoryProvider } from './lib/use-overlay-history.tsx';
@@ -62,17 +62,17 @@ export function App() {
   return <OverlayHistoryProvider>{(overlay) => <AppScreen overlay={overlay} />}</OverlayHistoryProvider>;
 }
 
-function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean; openTask: (taskId: string) => void; closeTask: () => void; openLog: () => void; closeLog: () => void } }) {
-  const { taskId, log: showingLog, openTask, closeTask, openLog, closeLog } = overlay;
+function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean; home: boolean; openTask: (taskId: string) => void; closeTask: () => void; openLog: () => void; closeLog: () => void; openHome: () => void; closeHome: () => void } }) {
+  const { taskId, log: showingLog, home: showingHome, openTask, closeTask, openLog, closeLog, openHome, closeHome } = overlay;
   const auth = useAuth();
   const today = useToday();
   const snapshot = useSnapshot();
-  const writes = useTaskWrites(today);
+  const writes = useTaskWrites(today, showingHome);
   const queryClient = useQueryClient();
   const twoPane = useMediaQuery(TWO_PANE_QUERY);
   const online = useOnline();
   const [showTrash, setShowTrash] = useState(false);
-  const view = showingLog ? 'log' : showTrash ? 'trash' : 'board';
+  const view = showingLog ? 'log' : showingHome ? 'home' : showTrash ? 'trash' : 'board';
   const [showCompleted, setShowCompleted] = usePersistedBoolean('board:showCompleted', false);
   const [adding, setAdding] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -114,7 +114,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
     if (!paneOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element;
-      if (e.button !== 0 || !e.isPrimary || !appRef.current?.contains(target) || target.closest('[data-slot=task-row], [data-slot=task-pane]')) return;
+      if (e.button !== 0 || !e.isPrimary || !appRef.current?.contains(target) || target.closest('header, [data-slot=task-row], [data-slot=task-pane]')) return;
       closeTask();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -125,14 +125,16 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   const boardTasks = useMemo(() => {
     if (!data) return [];
     if (view === 'trash') return data.tasks.filter((task) => onPersonalTrash(task, data.household));
+    if (view === 'home') return data.tasks.filter((task) => onHomeTodos(task));
     return data.tasks.filter((task) => onPersonalBoard(task, data.household));
   }, [data, view]);
+  const positions = view === 'home' ? (data?.homePositions ?? (data ? new Map<string, string>() : undefined)) : data?.positions;
   const board = useMemo(
-    () => (data ? buildBoard(boardTasks, data.positions, today, view === 'trash' ? { showTrash: true } : { showCompleted }) : null),
-    [data, boardTasks, today, view, showCompleted],
+    () => (data && positions ? buildBoard(boardTasks, positions, today, view === 'trash' ? { showTrash: true } : { showCompleted }) : null),
+    [data, boardTasks, positions, today, view, showCompleted],
   );
   const shown = useMemo(() => (board && view === 'trash' ? { ...board, sections: board.sections.filter((s) => s.id === 'trash') } : board), [board, view]);
-  const log = useMemo(() => (data ? buildCompletedLog(data.tasks.filter((task) => onPersonalBoard(task, data.household) || (!!task.completedAt && onPersonalTrash(task, data.household))), data.completions, today) : null), [data, today]);
+  const log = useMemo(() => (data ? buildCompletedLog(data.tasks.filter((task) => onCompletedLog(task, data.household)), data.completions, today) : null), [data, today]);
   const selected = data?.tasks.find((t) => t.id === taskId) ?? null;
 
   // A link can name a task the signed-in user no longer has. Wait until this visit has
@@ -161,9 +163,20 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   return (
     <BoardActionsProvider today={today} writes={writes} onOpen={open}>
       <div ref={appRef} className="flex min-h-dvh">
-        <main className={`mx-auto flex min-h-dvh w-full max-w-2xl min-w-0 flex-col px-row-x pb-[max(2rem,env(safe-area-inset-bottom))] ${view === 'board' ? FAB_CLEARANCE : ''}`}>
+        <main className={`mx-auto flex min-h-dvh w-full max-w-2xl min-w-0 flex-col px-row-x pb-[max(2rem,env(safe-area-inset-bottom))] ${view === 'board' || view === 'home' ? FAB_CLEARANCE : ''}`}>
           {view === 'log' ? (
             <Toolbar title="Completed log" subtitle="Finished tasks, and tasks that expired after their due date." onBack={closeLog} />
+          ) : view === 'home' ? (
+            <Toolbar
+              title="Home todos"
+              subtitle="Household tasks. Take one to put it on your board."
+              onBack={closeHome}
+              onAdd={() => {
+                setCapturing(false);
+                setAdding(true);
+              }}
+              addDisabled={!online}
+            />
           ) : view === 'trash' ? (
             <Toolbar title="Recently deleted" subtitle="Deleted tasks are removed for good after 30 days." onBack={() => setShowTrash(false)} />
           ) : (
@@ -184,6 +197,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
                 showCompleted,
                 onShowCompletedChange: setShowCompleted,
                 onCompletedLog: openLog,
+                onHomeTodos: openHome,
                 onTrash: () => setShowTrash(true),
                 onSettings: () => setSettingsOpen(true),
                 account: auth.email ? { email: auth.email, onSignOut: () => void auth.signOut() } : undefined,
@@ -198,7 +212,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
               </p>
             )}
             {error && <p className="px-row-x text-destructive">{error}</p>}
-            {view === 'board' && adding && online && <QuickAdd writes={writes} onClose={() => setAdding(false)} />}
+            {(view === 'board' || view === 'home') && adding && online && <QuickAdd writes={writes} onClose={() => setAdding(false)} />}
             {view === 'log' && log && log.weeks.length === 0 && (
               <p className="px-row-x py-8 text-center text-muted-foreground" data-slot="empty">
                 Nothing finished yet.
@@ -207,26 +221,30 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
             {view === 'log' && log && log.weeks.length > 0 && <CompletedLogView log={log} today={today} tasks={data?.tasks ?? []} />}
             {view !== 'log' && empty && (
               <p className="px-row-x py-8 text-center text-muted-foreground" data-slot="empty">
-                {view === 'trash' ? 'Recently deleted is empty' : 'No tasks yet.'}
+                {view === 'trash' ? 'Recently deleted is empty' : view === 'home' ? 'No home todos yet.' : 'No tasks yet.'}
               </p>
             )}
-            {view !== 'log' && shown && data && <BoardView board={shown} today={today} positions={online ? data.positions : undefined} selectedId={twoPane || selected ? taskId : null} actionContext={(task) => ({ recurring: task.repeat != null })} />}
+            {view !== 'log' && shown && data && positions && <BoardView board={shown} today={today} positions={online ? positions : undefined} selectedId={twoPane || selected ? taskId : null} actionContext={(task) => ({ recurring: task.repeat != null })} home={view === 'home'} />}
           </div>
         </main>
         {/* The pane's room is always reserved, so the list stays put when a task is selected. */}
         {twoPane && (
           <div className="flex w-[400px] shrink-0 justify-end">
-            <TaskPane task={selected} today={today} onClose={closeTask} />
+            <TaskPane task={selected} today={today} onClose={closeTask} hideTags={view === 'home'} />
           </div>
         )}
       </div>
-      {view === 'board' && (
+      {(view === 'board' || view === 'home') && (
         <AddTaskFab
           disabled={!online}
-          onCapture={() => {
-            setAdding(false);
-            setCapturing(true);
-          }}
+          onCapture={
+            view === 'board'
+              ? () => {
+                  setAdding(false);
+                  setCapturing(true);
+                }
+              : undefined
+          }
           onAdd={() => {
             setCapturing(false);
             setAdding(true);
@@ -241,7 +259,7 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
         tasks={data?.tasks ?? []}
         onApply={(cards) => saveCapture(cards, writes, today)}
       />
-      {!twoPane && <TaskSheet task={selected} today={today} open={!!selected} onOpenChange={(next) => { if (!next) closeTask(); }} />}
+      {!twoPane && <TaskSheet task={selected} today={today} open={!!selected} hideTags={view === 'home'} onOpenChange={(next) => { if (!next) closeTask(); }} />}
       <SearchDialog open={searching} onOpenChange={setSearching} today={today} onOpen={open} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <Toaster position="bottom-center" />
