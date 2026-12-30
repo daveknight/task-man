@@ -1,15 +1,15 @@
-import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, assignTask, isHouseholdTag, localDate, planChange, planNewTask, shareTask, unshareTask, type HouseholdViewer, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, assignTask, isHouseholdTag, localDate, planChange, planNewTask, shareTask, unshareTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
 import { addKid, applyDuePasses, deleteForever, drainFileDeletions, insertTask, loadSnapshot, searchTasks, writeAssignee, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type SearchOptions, type Snapshot } from '@app/data';
 import { pinnedToday } from '@/lib/today';
 import { keepPreviousData, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { currentSession, supabase, supabaseConfigured } from '@/supabase';
+import { useAuth } from '@/auth/auth-gate';
+import { beginWrite, displayedSnapshot, finishWrite, loadedSnapshot, rememberLoaded, type PendingWrite } from './optimistic.ts';
 
-const SNAPSHOT_KEY = ['snapshot'] as const;
-
-function emptyHousehold(): HouseholdViewer {
-  return { userId: '', memberId: null, householdId: null, members: [] };
+export function snapshotQueryKey(userId: string) {
+  return ['snapshot', userId] as const;
 }
 
 // React Query hands cache changes to components on a zero-delay timer by default. A dropped row would then
@@ -28,9 +28,10 @@ function boardToday(): ISODate {
 }
 
 export function useSnapshot() {
+  const { userId } = useAuth();
   return useQuery({
-    queryKey: SNAPSHOT_KEY,
-    enabled: supabaseConfigured,
+    queryKey: snapshotQueryKey(userId),
+    enabled: supabaseConfigured && !!userId,
     queryFn: async () => {
       const current = await taskScope();
       // Files removed with a task, including by the daily purge, are queued until the
@@ -41,16 +42,19 @@ export function useSnapshot() {
         // paints a task that already expired. Offline stays read-only.
         await applyDuePasses(current, boardToday()).catch(() => {});
       }
-      return loadSnapshot(current);
+      const snapshot = await loadSnapshot(current);
+      rememberLoaded(snapshot);
+      return displayedSnapshot(snapshot);
     },
   });
 }
 
 /** Full-text search on the server, which also finds completed tasks the board leaves out. Never Trash. */
 export function useSearch(query: string, options: SearchOptions, enabled: boolean) {
+  const { userId } = useAuth();
   return useQuery({
-    queryKey: ['search', query, options],
-    enabled: supabaseConfigured && enabled,
+    queryKey: ['search', userId, query, options],
+    enabled: supabaseConfigured && enabled && !!userId,
     placeholderData: keepPreviousData,
     queryFn: async () => searchTasks(await taskScope(), query, options),
   });
@@ -67,12 +71,14 @@ export interface ChangeOptions {
  */
 export function useTaskWrites(today: ISODate) {
   const client = useQueryClient();
+  const { userId } = useAuth();
+  const snapshotKey = snapshotQueryKey(userId);
 
   const current = useCallback((): Snapshot => {
-    const raw = client.getQueryData<Snapshot>(SNAPSHOT_KEY);
-    if (!raw) return { tasks: [], positions: new Map(), tags: [], completions: [], activities: [], household: emptyHousehold() };
+    const raw = client.getQueryData<Snapshot>(snapshotKey);
+    if (!raw) return displayedSnapshot(loadedSnapshot());
     return { ...raw, activities: raw.activities ?? [] };
-  }, [client]);
+  }, [client, snapshotKey]);
 
   const run = useCallback(
     async (optimistic: Snapshot, write: (s: Scope) => Promise<unknown>) => {
@@ -81,24 +87,29 @@ export function useTaskWrites(today: ISODate) {
         throw new Error('offline');
       }
       const previous = current();
+      const pending: PendingWrite = beginWrite(previous, optimistic);
       // The board must change in the same tick as the user's action. A drag's drop animation measures
       // where the row ended up the moment the drag ends, so awaiting before this would send the
       // overlay back to the row's old place. Cancelling without reverting keeps the optimistic data.
-      const cancelled = client.cancelQueries({ queryKey: SNAPSHOT_KEY }, { revert: false });
-      client.setQueryData(SNAPSHOT_KEY, optimistic);
+      const cancelled = client.cancelQueries({ queryKey: snapshotKey }, { revert: false });
+      client.setQueryData(snapshotKey, optimistic);
       await cancelled;
+      let saved = false;
       try {
         await write(await taskScope());
+        saved = true;
       } catch (error) {
-        client.setQueryData(SNAPSHOT_KEY, previous);
+        finishWrite(pending, false);
+        client.setQueryData(snapshotKey, displayedSnapshot(loadedSnapshot() ?? pending.before));
         toast.error(`Couldn't save: ${error instanceof Error ? error.message : String(error)}`);
         throw error;
       } finally {
-        void client.invalidateQueries({ queryKey: SNAPSHOT_KEY });
+        if (saved) finishWrite(pending, true);
+        void client.invalidateQueries({ queryKey: snapshotKey });
         void client.invalidateQueries({ queryKey: ['search'] });
       }
     },
-    [client, current],
+    [client, current, snapshotKey],
   );
 
   const change = useCallback(

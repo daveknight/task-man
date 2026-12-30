@@ -541,6 +541,7 @@ async function occur(ctx: Context, snapshot: Snapshot, before: Task, kind: 'done
 export async function doneTask(ctx: Context, ref: string, on?: string): Promise<Changed> {
   const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
+  if (before.deletedAt) throw new Error("A task in Recently deleted can't be completed or skipped");
   if (before.completedAt) throw new Error(`"${before.title}" is already completed`);
   const day = on ? resolveDate(on, ctx.today) : ctx.today;
   if (before.repeat) return occur(ctx, snapshot, before, 'done', day);
@@ -550,6 +551,7 @@ export async function doneTask(ctx: Context, ref: string, on?: string): Promise<
 export async function skipTask(ctx: Context, ref: string, on?: string): Promise<Changed> {
   const snapshot = await loadReady(ctx);
   const before = findTask(snapshot, ref);
+  if (before.deletedAt) throw new Error("A task in Recently deleted can't be completed or skipped");
   const day = on ? resolveDate(on, ctx.today) : ctx.today;
   return occur(ctx, snapshot, before, 'skip', day);
 }

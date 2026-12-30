@@ -1,4 +1,4 @@
-import { COMPLETION_COLUMNS, SUBTASK_COLUMNS, TAG_COLUMNS, TASK_COLUMNS, TASK_TAG_COLUMNS, type CompletionRow, type Scope, type SubtaskRow, type TagRow, type TaskRow, type TaskTagRow } from '@app/data';
+import { COMPLETION_COLUMNS, SUBTASK_COLUMNS, TAG_COLUMNS, TASK_COLUMNS, TASK_TAG_COLUMNS, selectAllPages, type CompletionRow, type Scope, type SubtaskRow, type TagRow, type TaskRow, type TaskTagRow } from '@app/data';
 import { validateTask, type RepeatRule } from '@app/core';
 import { reset } from './commands.ts';
 
@@ -44,55 +44,33 @@ export function upgradeBackup(backup: Backup | BackupV1): Backup {
 
 /** Everything the user owns that is stored so far: tasks (including completed and Trash), positions, subtasks, tags and completion history. */
 export async function exportAll({ db, userId }: Scope): Promise<Backup> {
-  const tasks = await db.from('tasks').select(TASK_COLUMNS).eq('user_id', userId).order('created_at').order('id').returns<TaskRow[]>();
-  if (tasks.error) throw new Error(`export tasks: ${tasks.error.message}`);
-  const positions = await db
-    .from('task_positions')
-    .select('view_id,task_id,sort_key')
-    .eq('user_id', userId)
-    .order('view_id')
-    .order('task_id')
-    .returns<Backup['positions']>();
-  if (positions.error) throw new Error(`export positions: ${positions.error.message}`);
-  const subtasks = await db
-    .from('subtasks')
-    .select(SUBTASK_COLUMNS)
-    .eq('user_id', userId)
-    .order('task_id')
-    .order('sort_key')
-    .order('id')
-    .range(0, 9999)
-    .returns<SubtaskRow[]>();
-  if (subtasks.error) throw new Error(`export subtasks: ${subtasks.error.message}`);
-  const tags = await db.from('tags').select(TAG_COLUMNS).eq('user_id', userId).order('name').order('id').range(0, 9999).returns<TagRow[]>();
-  if (tags.error) throw new Error(`export tags: ${tags.error.message}`);
-  const links = await db
-    .from('task_tags')
-    .select(TASK_TAG_COLUMNS)
-    .eq('user_id', userId)
-    .order('task_id')
-    .order('tag_id')
-    .range(0, 9999)
-    .returns<BackupTaskTag[]>();
-  if (links.error) throw new Error(`export task tags: ${links.error.message}`);
-  const completions = await db
-    .from('task_completions')
-    .select(COMPLETION_COLUMNS)
-    .eq('user_id', userId)
-    .order('created_at')
-    .order('id')
-    .range(0, 9999)
-    .returns<CompletionRow[]>();
-  if (completions.error) throw new Error(`export completions: ${completions.error.message}`);
+  const tasks = await selectAllPages('export tasks', (from, to) =>
+    db.from('tasks').select(TASK_COLUMNS).eq('user_id', userId).order('created_at').order('id').range(from, to).returns<TaskRow[]>(),
+  );
+  const positions = await selectAllPages('export positions', (from, to) =>
+    db.from('task_positions').select('view_id,task_id,sort_key').eq('user_id', userId).order('view_id').order('task_id').range(from, to).returns<Backup['positions']>(),
+  );
+  const subtasks = await selectAllPages('export subtasks', (from, to) =>
+    db.from('subtasks').select(SUBTASK_COLUMNS).eq('user_id', userId).order('task_id').order('sort_key').order('id').range(from, to).returns<SubtaskRow[]>(),
+  );
+  const tags = await selectAllPages('export tags', (from, to) =>
+    db.from('tags').select(TAG_COLUMNS).eq('user_id', userId).order('name').order('id').range(from, to).returns<TagRow[]>(),
+  );
+  const links = await selectAllPages('export task tags', (from, to) =>
+    db.from('task_tags').select(TASK_TAG_COLUMNS).eq('user_id', userId).order('task_id').order('tag_id').range(from, to).returns<BackupTaskTag[]>(),
+  );
+  const completions = await selectAllPages('export completions', (from, to) =>
+    db.from('task_completions').select(COMPLETION_COLUMNS).eq('user_id', userId).order('created_at').order('id').range(from, to).returns<CompletionRow[]>(),
+  );
   return {
     version: 2,
     exportedAt: new Date().toISOString(),
-    tasks: (tasks.data ?? []).map(({ user_id: _, updated_at: __, ...row }) => row),
-    positions: positions.data ?? [],
-    subtasks: (subtasks.data ?? []).map(({ id, task_id, title, done, sort_key }) => ({ id, task_id, title, done, sort_key })),
-    tags: (tags.data ?? []).map(({ id, name }) => ({ id, name })),
-    task_tags: links.data ?? [],
-    completions: (completions.data ?? []).map(({ created_at: _, ...row }) => row),
+    tasks: tasks.map(({ user_id: _, updated_at: __, ...row }) => row),
+    positions,
+    subtasks: subtasks.map(({ id, task_id, title, done, sort_key }) => ({ id, task_id, title, done, sort_key })),
+    tags: tags.map(({ id, name }) => ({ id, name })),
+    task_tags: links,
+    completions: completions.map(({ created_at: _, ...row }) => row),
   };
 }
 
