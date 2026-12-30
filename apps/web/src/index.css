@@ -4,6 +4,7 @@
 @import "@app/tokens/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant phone (@media (pointer: coarse) and (max-width: 767px));
 
 @layer base {
   * {
@@ -23,6 +24,13 @@
   padding-left: calc(var(--size-handle) + var(--space-row-gap));
 }
 
+/* Phone rows have no handle, so titles start after the row padding instead. */
+@media (pointer: coarse) and (max-width: 767px) {
+  .pl-task-lead {
+    padding-left: var(--space-row-x);
+  }
+}
+
 /*
  * Centers a single line of text on its visual middle (halfway between the cap-height and x-height
  * centers) instead of its line box, whose position depends on each font's ascent and descent.
@@ -40,6 +48,22 @@
 /* Action-link text. The same blue as a primary button (`bg-primary` / `--primary`). */
 @utility text-action-link {
   color: var(--primary);
+}
+
+/* Phone task sheets mount already open, so they skip the drawer's starting transform and rise from the bottom on their own. */
+@keyframes task-sheet-rise {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='drawer-popup'][data-fill]:not([data-risen]):not([data-ending-style]):not([data-swiping]) {
+    animation: task-sheet-rise 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 /* A row arriving in its new list grows open, like the fold it leaves from. */

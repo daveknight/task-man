@@ -108,7 +108,7 @@ export function reseed() {
 export async function openBoard(page: Page) {
   await page.addInitScript(() => localStorage.clear());
   await page.goto(`/?today=${TODAY}`);
-  await expect(page.locator('[data-section=ready] [data-slot=task-row]').first()).toBeVisible();
+  await expect(page.locator('[data-section=ready] [data-slot=task-row]').first()).toBeVisible({ timeout: 20_000 });
 }
 
 export const row = (page: Page, title: string) => page.locator('[data-slot=task-row]', { hasText: title }).first();

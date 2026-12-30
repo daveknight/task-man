@@ -30,14 +30,18 @@ import {
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { useMemo, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { Icon } from '@/components/icon';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { usePersistedBoolean } from '@/lib/persisted';
-import { useLeaving, useLeavingIds, useMoves, type Move } from '@/lib/transient';
+import { suppressRowOpen, useLeaving, useLeavingIds, useMoves, type Move } from '@/lib/transient';
+import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { useBoardActions } from './board-actions';
+import { PHONE_QUERY } from './surface';
 import { TaskRow, TaskRowContent } from './task-row';
+
+const PhoneDragContext = createContext<{ phone: boolean; activeId: string | null; overId: string | null }>({ phone: false, activeId: null, overId: null });
 
 export const SECTION_TITLES: Record<Section, string> = {
   in_progress: 'In Progress',
@@ -69,7 +73,7 @@ export function RowList({
       className={cn(
         'overflow-hidden rounded-xl bg-card',
         '*:relative [&>*+*]:before:absolute [&>*+*]:before:top-0 [&>*+*]:before:right-0 [&>*+*]:before:z-10 [&>*+*]:before:h-px [&>*+*]:before:bg-border',
-        flush ? '[&>*+*]:before:left-0' : fields ? '[&>*+*]:before:left-separator-inset' : '[&>*+*]:before:left-task-separator-inset',
+        flush ? '[&>*+*]:before:left-0' : fields ? '[&>*+*]:before:left-separator-inset' : '[&>*+*]:before:left-task-separator-inset phone:[&>*+*]:before:left-separator-inset',
         fields && '[&>:first-child]:rounded-t-[inherit] [&>:last-child]:rounded-b-[inherit]',
         className,
       )}
@@ -188,11 +192,24 @@ function LeaveFold({ id, ghost, entering, children }: { id: string; ghost?: Move
   );
 }
 
+function DropLine({ taskId }: { taskId: string }) {
+  const { phone, activeId, overId } = useContext(PhoneDragContext);
+  if (!phone || !activeId || overId !== taskId || activeId === taskId) return null;
+  return <div data-slot="drop-line" aria-hidden className="pointer-events-none absolute inset-x-3 top-0 z-20 h-0.5 rounded-full bg-link" />;
+}
+
 function SortableRow({ ghost, entering, ...props }: RowProps) {
+  const phone = useMediaQuery(PHONE_QUERY);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: props.task.id });
-  const handle = <DragHandle title={props.task.title} attributes={attributes} listeners={listeners} activator={setActivatorNodeRef} dragging={isDragging} />;
+  const handle = phone ? undefined : <DragHandle title={props.task.title} attributes={attributes} listeners={listeners} activator={setActivatorNodeRef} dragging={isDragging} />;
   return (
-    <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn(isDragging && 'opacity-40')}>
+    <div
+      ref={setNodeRef}
+      style={phone ? undefined : { transform: CSS.Translate.toString(transform), transition }}
+      className={cn('relative', isDragging && 'opacity-40')}
+      {...(phone ? listeners : {})}
+    >
+      <DropLine taskId={props.task.id} />
       <LeaveFold id={props.task.id} entering={entering}>
         <TaskRow {...props} handle={handle} />
       </LeaveFold>
@@ -201,10 +218,12 @@ function SortableRow({ ghost, entering, ...props }: RowProps) {
 }
 
 function DraggableRow({ ghost, entering, ...props }: RowProps) {
+  const phone = useMediaQuery(PHONE_QUERY);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: props.task.id });
-  const handle = <DragHandle title={props.task.title} attributes={attributes} listeners={listeners} activator={setActivatorNodeRef} dragging={isDragging} />;
+  const handle = phone ? undefined : <DragHandle title={props.task.title} attributes={attributes} listeners={listeners} activator={setActivatorNodeRef} dragging={isDragging} />;
   return (
-    <div ref={setNodeRef} className={cn(isDragging && 'opacity-40')}>
+    <div ref={setNodeRef} className={cn('relative', isDragging && 'opacity-40')} {...(phone ? listeners : {})}>
+      <DropLine taskId={props.task.id} />
       <LeaveFold id={props.task.id} entering={entering}>
         <TaskRow {...props} handle={handle} />
       </LeaveFold>
@@ -323,7 +342,7 @@ function SectionView({
                   <Caret open={laterOpen} />
                 </CollapsibleTrigger>
                 <Fold>
-                  <div className="*:relative [&>*]:before:absolute [&>*]:before:top-0 [&>*]:before:right-0 [&>*]:before:left-task-separator-inset [&>*]:before:z-10 [&>*]:before:h-px [&>*]:before:bg-border">
+                  <div className="*:relative [&>*]:before:absolute [&>*]:before:top-0 [&>*]:before:right-0 [&>*]:before:left-task-separator-inset phone:[&>*]:before:left-separator-inset [&>*]:before:z-10 [&>*]:before:h-px [&>*]:before:bg-border">
                     {later.map((t) => Row(t, draggableKind, 'waiting_later'))}
                   </div>
                 </Fold>
@@ -378,7 +397,9 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
   const moves = useMoves();
   const shown = useMemo(() => withMoves(board, moves), [board, moves]);
   const dnd = !!actions && !!positions;
+  const phone = useMediaQuery(PHONE_QUERY);
   const [active, setActive] = useState<Task | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 350, tolerance: 8 } }),
@@ -397,6 +418,9 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
 
   const onDragEnd = ({ active: a, over }: DragEndEvent) => {
     setActive(null);
+    setOverId(null);
+    suppressRowOpen();
+    delete document.body.dataset.rowDragging;
     const task = all.find((t) => t.id === a.id);
     if (!task || !over || !actions || !positions) return;
     const from = listOf(String(a.id));
@@ -436,31 +460,45 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
   );
   if (!dnd) return content;
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={collision}
-      onDragStart={({ active: a }: DragStartEvent) => setActive(all.find((t) => t.id === a.id) ?? null)}
-      onDragCancel={() => setActive(null)}
-      onDragEnd={onDragEnd}
-    >
-      {content}
-      <DragOverlay>
-        {active && (
-          <div className="overflow-hidden rounded-lg shadow-lg ring-1 ring-border">
-            <TaskRowContent
-              task={active}
-              today={props.today}
-              home={props.home}
-              rowActions={actionsFor(active, props.today)}
-              handle={
-                <span className="flex size-full cursor-grabbing items-center justify-center text-link">
-                  <Icon name="reorder" weight="bold" className="size-3.5" />
-                </span>
-              }
-            />
-          </div>
-        )}
-      </DragOverlay>
-    </DndContext>
+    <PhoneDragContext.Provider value={{ phone, activeId: active?.id ?? null, overId }}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collision}
+        onDragStart={({ active: a }: DragStartEvent) => {
+          suppressRowOpen();
+          document.body.dataset.rowDragging = 'true';
+          setActive(all.find((t) => t.id === a.id) ?? null);
+        }}
+        onDragOver={({ over }) => setOverId(over ? String(over.id) : null)}
+        onDragCancel={() => {
+          suppressRowOpen();
+          delete document.body.dataset.rowDragging;
+          setActive(null);
+          setOverId(null);
+        }}
+        onDragEnd={onDragEnd}
+      >
+        {content}
+        <DragOverlay>
+          {active && (
+            <div className={cn('overflow-hidden rounded-lg bg-card shadow-lg ring-1 ring-border', phone && 'scale-[1.02]')}>
+              <TaskRowContent
+                task={active}
+                today={props.today}
+                home={props.home}
+                rowActions={actionsFor(active, props.today)}
+                handle={
+                  phone ? undefined : (
+                    <span className="flex size-full cursor-grabbing items-center justify-center text-link">
+                      <Icon name="reorder" weight="bold" className="size-3.5" />
+                    </span>
+                  )
+                }
+              />
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+    </PhoneDragContext.Provider>
   );
 }
