@@ -2,9 +2,12 @@
  * Household sharing against local Supabase: the Household tag, assignees, and row-level security
  * as real signed-in members.
  */
+import { writeAssignee } from '@app/data';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connection, DEV_USER } from '../src/config.ts';
+import { exportAll } from '../src/backup.ts';
+import { loadBoard, reset, seed } from '../src/commands.ts';
+import { connection, DEFAULT_SEED_FILE, DEV_USER } from '../src/config.ts';
 import { adminClient, devUserId } from '../src/db.ts';
 
 const SPOUSE = { email: 'spouse@example.com', password: 'spouse-password' };
@@ -20,6 +23,8 @@ let stranger: SupabaseClient;
 let householdId: string;
 let kidId: string;
 let spouseMemberId: string;
+let devId: string;
+let devMemberId: string;
 
 async function signedIn(email: string, password: string): Promise<SupabaseClient> {
   const client = createClient(conn.url, conn.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -38,7 +43,7 @@ async function ensureUser(email: string, password: string, name: string): Promis
 }
 
 beforeAll(async () => {
-  await devUserId(admin);
+  devId = await devUserId(admin);
   await ensureUser(SPOUSE.email, SPOUSE.password, 'Spouse');
   const strangerId = await ensureUser(STRANGER.email, STRANGER.password, 'Stranger');
   await admin.from('household_members').delete().eq('user_id', strangerId);
@@ -49,6 +54,7 @@ beforeAll(async () => {
   householdId = people.data![0].household_id;
   kidId = people.data!.find((row: { display_name: string; user_id: string | null }) => row.user_id == null)?.id;
   spouseMemberId = people.data!.find((row: { display_name: string }) => row.display_name === 'Spouse')!.id;
+  devMemberId = people.data!.find((row: { user_id: string | null }) => row.user_id === devId)!.id;
 });
 
 afterAll(async () => {
@@ -100,5 +106,81 @@ describe('sharing by the Household tag', () => {
       expect(kid.data!.assignee_id).toBe(kidId);
     }
     await spouse.from('tags').delete().eq('id', tag.data!.id);
+  });
+
+  it('does not let a member take ownership or insert a shared task as someone else', async () => {
+    const inserted = await dev.from('tasks').insert({ title: 'Owned by Dev', household_id: householdId }).select().single();
+    created.push(inserted.data!.id);
+    const stolen = await spouse.from('tasks').update({ user_id: (await spouse.auth.getUser()).data.user!.id }).eq('id', inserted.data!.id).select();
+    expect(stolen.error).toBeTruthy();
+    const still = await dev.from('tasks').select('user_id,household_id,title').eq('id', inserted.data!.id).single();
+    expect(still.data!.title).toBe('Owned by Dev');
+    expect(still.data!.household_id).toBe(householdId);
+    expect(still.data!.user_id).toBe(inserted.data!.user_id);
+
+    const forged = await spouse.from('tasks').insert({ title: 'Forged owner', household_id: householdId, user_id: inserted.data!.user_id }).select();
+    expect(forged.error).toBeTruthy();
+    expect(forged.data).toBeNull();
+  });
+});
+
+describe('Take and export', () => {
+  it('puts a taken task at the top of Ready on the taker\'s board', async () => {
+    const mine = await dev.from('tasks').insert({ title: 'Already ready' }).select().single();
+    created.push(mine.data!.id);
+    await dev.from('task_positions').insert({ view_id: 'main', task_id: mine.data!.id, sort_key: 'a1' });
+    const shared = await spouse.from('tasks').insert({ title: 'Take this', household_id: householdId }).select().single();
+    created.push(shared.data!.id);
+    await writeAssignee({ db: dev, userId: devId }, shared.data!.id, devMemberId, '2026-11-18');
+    const position = await dev.from('task_positions').select('sort_key').eq('task_id', shared.data!.id).eq('view_id', 'main').maybeSingle();
+    expect(position.data?.sort_key).toBeTruthy();
+    const board = await loadBoard(dev, devId, { today: '2026-11-18', completed: false, trash: false });
+    const ready = board.sections.find((section) => section.id === 'ready')?.tasks.map((task) => task.title) ?? [];
+    expect(ready[0]).toBe('Take this');
+  });
+
+  it('keeps an existing main-board position when the owner takes their own task', async () => {
+    const shared = await dev.from('tasks').insert({ title: 'Mine already placed', household_id: householdId }).select().single();
+    created.push(shared.data!.id);
+    await dev.from('task_positions').insert({ view_id: 'main', task_id: shared.data!.id, sort_key: 'keep-me' });
+    await writeAssignee({ db: dev, userId: devId }, shared.data!.id, devMemberId, '2026-11-18');
+    const position = await dev.from('task_positions').select('sort_key').eq('task_id', shared.data!.id).eq('view_id', 'main').single();
+    expect(position.data!.sort_key).toBe('keep-me');
+  });
+
+  it('exports household tasks owned by the other member and their completions', async () => {
+    const shared = await spouse.from('tasks').insert({ title: 'Spouse dishes', household_id: householdId }).select().single();
+    created.push(shared.data!.id);
+    const completion = await spouse.from('task_completions').insert({
+      task_id: shared.data!.id,
+      occurrence_due: '2026-11-18',
+      kind: 'done',
+      completed_on: '2026-11-18',
+      completed_at: '2026-11-18T18:00:00.000Z',
+      snapshot: { title: 'Spouse dishes', dueDate: '2026-11-18', sortKey: null },
+    });
+    expect(completion.error).toBeNull();
+    const backup = await exportAll({ db: admin, userId: devId });
+    expect(backup.tasks.some((task) => task.id === shared.data!.id && task.title === 'Spouse dishes')).toBe(true);
+    expect((backup.completions ?? []).some((row) => row.task_id === shared.data!.id)).toBe(true);
+    const personal = await spouse.from('tasks').insert({ title: 'Spouse secret' }).select().single();
+    created.push(personal.data!.id);
+    const again = await exportAll({ db: admin, userId: devId });
+    expect(again.tasks.some((task) => task.id === personal.data!.id)).toBe(false);
+  });
+});
+
+describe('CLI reset', () => {
+  it('removes household tasks owned by the other member and leaves their personal tasks', async () => {
+    const shared = await spouse.from('tasks').insert({ title: 'Spouse shared', household_id: householdId }).select().single();
+    const personal = await spouse.from('tasks').insert({ title: 'Spouse private' }).select().single();
+    created.push(shared.data!.id, personal.data!.id);
+    try {
+      await reset(admin, devId);
+      expect((await admin.from('tasks').select('id').eq('id', shared.data!.id)).data).toEqual([]);
+      expect((await admin.from('tasks').select('title').eq('id', personal.data!.id).single()).data!.title).toBe('Spouse private');
+    } finally {
+      await seed(admin, devId, { file: DEFAULT_SEED_FILE, today: '2026-11-18', reset: false });
+    }
   });
 });

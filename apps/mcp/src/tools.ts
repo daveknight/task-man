@@ -152,7 +152,6 @@ async function taskFiles(scope: Scope, ref: string): Promise<{ task: Task; files
   const { data, error } = await scope.db
     .from('attachments')
     .select('id,filename,mime,bytes,storage_path,created_at')
-    .eq('user_id', scope.userId)
     .eq('task_id', task.id)
     .order('created_at')
     .order('id');

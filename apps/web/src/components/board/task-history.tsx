@@ -19,8 +19,10 @@ export function TaskHistory({ task, today, onBack, onClose }: { task: Task; toda
   const online = useOnline();
   const account = useAccountName();
   const actor = account.trim() || 'You';
+  const home = !!actions?.home;
+  const positions = home ? snapshot?.homePositions : snapshot?.positions;
   const cards = historyCards(
-    taskHistory(task, snapshot?.completions ?? [], snapshot?.positions.get(task.id) ?? null, snapshot?.activities ?? []),
+    taskHistory(task, snapshot?.completions ?? [], positions?.get(task.id) ?? null, snapshot?.activities ?? [], home),
   )
     .slice()
     .reverse();

@@ -199,7 +199,7 @@ export async function addTask(ctx: Context, title: string, options: AddOptions):
   if (options.assign !== undefined) task = applyAssign(snapshot, task, options.assign);
   const positions = planNewTask(snapshot.tasks, snapshot.positions, task, ctx.today);
   const saved = await insertTask(ctx.scope, task, positions);
-  if (options.assign !== undefined) await writeAssignee(ctx.scope, saved.id, saved.assigneeId ?? null);
+  if (options.assign !== undefined) await writeAssignee(ctx.scope, saved.id, saved.assigneeId ?? null, ctx.today);
   return changed(saved, ctx.today);
 }
 
@@ -365,7 +365,7 @@ export async function editTask(ctx: Context, ref: string, options: EditOptions):
   else if (names && share && snapshot.household.householdId) after = shareTask(after, snapshot.household.householdId);
   else if (names && !share && before.householdId) after = unshareTask(after);
   const result = await commit(ctx, snapshot, before, after, undefined, note);
-  if (options.assign !== undefined) await writeAssignee(ctx.scope, before.id, after.assigneeId ?? null);
+  if (options.assign !== undefined) await writeAssignee(ctx.scope, before.id, after.assigneeId ?? null, ctx.today);
   if (subtaskChanges.length === 0 && !tagPlan && names === null) return result;
   for (const change of subtaskChanges) await writeSubtaskChange(ctx.scope, before.id, change);
   if (names && snapshot.household.householdId) {
@@ -531,6 +531,7 @@ async function occur(ctx: Context, snapshot: Snapshot, before: Task, kind: 'done
     now: ctx.now,
     historyCount: activeOccurrences(history).length,
     sortKey: snapshot.positions.get(before.id) ?? null,
+    homeSortKey: snapshot.homePositions.get(before.id) ?? null,
     prior: history,
   });
   assertValid(plan.task);

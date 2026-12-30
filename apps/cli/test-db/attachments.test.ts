@@ -11,6 +11,7 @@ import { connection, DEV_USER } from '../src/config.ts';
 import { adminClient, devUserId } from '../src/db.ts';
 
 const OTHER_USER = { email: 'files-other@example.com', password: 'other-password' };
+const SPOUSE = { email: 'spouse@example.com', password: 'spouse-password' };
 const BUCKET = 'attachments';
 
 const conn = connection();
@@ -21,6 +22,9 @@ let devId: string;
 let otherId: string;
 let dev: SupabaseClient;
 let other: SupabaseClient;
+let spouse: SupabaseClient;
+let spouseId: string;
+let householdId: string;
 const taskIds: string[] = [];
 
 async function signedIn(email: string, password: string): Promise<SupabaseClient> {
@@ -57,8 +61,11 @@ beforeAll(async () => {
   devId = await devUserId(admin);
   otherId = await ensureUser(OTHER_USER.email, OTHER_USER.password);
   await admin.from('household_members').delete().eq('user_id', otherId);
+  spouseId = await ensureUser(SPOUSE.email, SPOUSE.password);
   dev = await signedIn(DEV_USER.email, DEV_USER.password);
   other = await signedIn(OTHER_USER.email, OTHER_USER.password);
+  spouse = await signedIn(SPOUSE.email, SPOUSE.password);
+  householdId = (await dev.rpc('household_people')).data![0].household_id;
 });
 
 afterEach(async () => {
@@ -260,6 +267,23 @@ describe('removing files', () => {
     expect((await dev.from('attachments').select('id').eq('task_id', taskId)).data).toEqual([]);
     expect((await dev.storage.from(BUCKET).download(path)).data).toBeNull();
     expect(await pendingFileDeletions({ db: dev, userId: devId })).not.toContain(path);
+  });
+
+  it('lets a non-owner delete a shared task forever and removes the Storage object', async () => {
+    const inserted = await dev.from('tasks').insert({ title: 'Shared file task', household_id: householdId }).select('id').single();
+    expect(inserted.error).toBeNull();
+    const taskId = inserted.data!.id as string;
+    taskIds.push(taskId);
+    const body = new TextEncoder().encode('shared-bytes');
+    const { id, path, uploaded } = await putFile(dev, devId, taskId, body, 'shared.txt', 'text/plain');
+    expect(uploaded.error).toBeNull();
+    expect((await dev.from('attachments').insert({ id, task_id: taskId, storage_path: path, filename: 'shared.txt', mime: 'text/plain', bytes: body.byteLength })).error).toBeNull();
+
+    await deleteForever({ db: spouse, userId: spouseId }, taskId);
+    expect((await admin.from('tasks').select('id').eq('id', taskId)).data).toEqual([]);
+    expect((await admin.storage.from(BUCKET).download(path)).data).toBeNull();
+    expect(await pendingFileDeletions({ db: spouse, userId: spouseId })).not.toContain(path);
+    expect((await admin.from('file_deletions').select('storage_path').eq('storage_path', path)).data).toEqual([]);
   });
 
   it('the 30-day purge queues the file, and draining removes the bytes', async () => {

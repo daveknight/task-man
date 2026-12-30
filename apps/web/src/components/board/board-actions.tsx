@@ -88,6 +88,8 @@ export interface BoardActions {
   undoLatest: (task: Task) => void;
   /** Who is signed in, and the household they can assign. */
   household: HouseholdViewer;
+  /** True while Home todos is open, so history and undo use that view's order. */
+  home: boolean;
 }
 
 const BoardActionsContext = createContext<BoardActions | null>(null);
@@ -188,7 +190,7 @@ export function BoardActionsProvider({
       const task = snap.tasks.find((t) => t.id === taskId);
       if (!task) return;
       try {
-        const plan = planUndoOccurrence(task, record, historyCount, writes.viewPositions().get(taskId) ?? null);
+        const plan = planUndoOccurrence(task, record, historyCount, writes.viewPositions().get(taskId) ?? null, writes.home);
         const write = () => writes.undoOccurrence(task, plan);
         if (task.completedAt) flip(task, plan.task, undefined, write);
         else void write().catch(quiet);
@@ -213,7 +215,8 @@ export function BoardActionsProvider({
           on: today,
           now: new Date().toISOString(),
           historyCount,
-          sortKey: writes.viewPositions().get(task.id) ?? null,
+          sortKey: snap.positions.get(task.id) ?? null,
+          homeSortKey: snap.homePositions.get(task.id) ?? null,
           prior,
         });
       } catch (error) {
@@ -342,6 +345,7 @@ export function BoardActionsProvider({
         if (record) undoOccurrence(task.id, record, active.length - 1);
       },
       household,
+      home: writes.home,
     };
   }, [commit, flip, household, occur, onOpen, setStatus, today, undoOccurrence, writes]);
 

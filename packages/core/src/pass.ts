@@ -27,6 +27,7 @@ export function planPass(input: {
   now: string;
   historyCount: number;
   sortKey: string | null;
+  homeSortKey?: string | null;
   prior?: readonly OccurrenceRecord[];
 }): OccurrencePlan {
   const { task, today } = input;
@@ -39,6 +40,7 @@ export function planPass(input: {
     now: input.now,
     historyCount: input.historyCount,
     sortKey: input.sortKey,
+    homeSortKey: input.homeSortKey,
     prior: input.prior,
   });
 }

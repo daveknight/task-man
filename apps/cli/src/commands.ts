@@ -26,12 +26,29 @@ export interface ResetResult {
   tombstones: number;
 }
 
-/** Wipes every row the user owns. Positions, subtasks, tags links, completions and files cascade from tasks. */
+/** Wipes every row the user owns, plus household tasks any member owns. Positions, subtasks, tags links, completions and files cascade from tasks. Personal tasks of other members stay. */
 export async function reset(db: SupabaseClient, userId: string): Promise<ResetResult> {
+  const membership = await db.from('household_members').select('household_id').eq('user_id', userId).maybeSingle();
+  if (membership.error) throw new Error(`read household: ${membership.error.message}`);
+  const householdId = membership.data?.household_id as string | undefined;
+  let removed = 0;
+  if (householdId) {
+    const shared = await db.from('tasks').delete({ count: 'exact' }).eq('household_id', householdId);
+    if (shared.error) throw new Error(`delete household tasks: ${shared.error.message}`);
+    removed += shared.count ?? 0;
+  }
   const tasks = await db.from('tasks').delete({ count: 'exact' }).eq('user_id', userId);
   if (tasks.error) throw new Error(`delete tasks: ${tasks.error.message}`);
+  removed += tasks.count ?? 0;
   // Task deletes queue the files. Storage only drops the bytes through its API.
   await drainFileDeletions({ db, userId });
+  if (householdId) {
+    const members = await db.from('household_members').select('user_id').eq('household_id', householdId).not('user_id', 'is', null);
+    if (members.error) throw new Error(`read household members: ${members.error.message}`);
+    for (const member of members.data ?? []) {
+      if (member.user_id && member.user_id !== userId) await drainFileDeletions({ db, userId: member.user_id });
+    }
+  }
   const tags = await db.from('tags').delete({ count: 'exact' }).eq('user_id', userId);
   if (tags.error) throw new Error(`delete tags: ${tags.error.message}`);
   // Extra kid names added while testing. The seeded Kid stays.
@@ -40,7 +57,7 @@ export async function reset(db: SupabaseClient, userId: string): Promise<ResetRe
   // Last, because deleting tasks and tags writes tombstones.
   const tombstones = await db.from('tombstones').delete({ count: 'exact' }).eq('user_id', userId);
   if (tombstones.error) throw new Error(`delete tombstones: ${tombstones.error.message}`);
-  return { tasks: tasks.count ?? 0, tags: tags.count ?? 0, tombstones: tombstones.count ?? 0 };
+  return { tasks: removed, tags: tags.count ?? 0, tombstones: tombstones.count ?? 0 };
 }
 
 export interface SeedResult {
