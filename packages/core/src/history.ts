@@ -192,9 +192,9 @@ function effectOf(record: OccurrenceRecord, historyCount: number): TaskHistoryEf
   };
 }
 
-function canUndo(task: Task, record: OccurrenceRecord, historyCount: number, sortKey: string | null): boolean {
+function canUndo(task: Task, record: OccurrenceRecord, historyCount: number, sortKey: string | null, home: boolean): boolean {
   try {
-    planUndoOccurrence(task, record, historyCount, sortKey);
+    planUndoOccurrence(task, record, historyCount, sortKey, home);
     return true;
   } catch {
     return false;
@@ -408,6 +408,7 @@ export function taskHistory(
   records: readonly OccurrenceRecord[],
   sortKey: string | null,
   activities: readonly ActivityRecord[] = [],
+  home = false,
 ): TaskHistoryEntry[] {
   const mine = records.filter((record) => record.taskId === task.id).sort(compareOccurrences);
   const active = activeOccurrences(mine);
@@ -426,7 +427,7 @@ export function taskHistory(
       completedAt: record.completedAt,
       undoneAt: record.undoneAt ?? null,
       effect: effectOf(record, historyCount),
-      undoable: !record.undoneAt && latestActive?.id === record.id && canUndo(task, record, active.length - 1, sortKey),
+      undoable: !record.undoneAt && latestActive?.id === record.id && canUndo(task, record, active.length - 1, sortKey, home),
     };
   });
   const fields = activities.filter((record) => record.taskId === task.id).map(fieldEntry);

@@ -236,4 +236,41 @@ describe('task MCP server', () => {
     expect(still.data!.id).toBe(taskId);
     expect(still.data!.completed_at).toBeNull();
   });
+
+  it('lists and downloads a file on a shared task stored under the owner', async () => {
+    const admin = adminClient();
+    const listedUsers = await admin.auth.admin.listUsers({ perPage: 200 });
+    if (!listedUsers.data.users.some((row) => row.email === 'spouse@example.com')) {
+      const createdSpouse = await admin.auth.admin.createUser({
+        email: 'spouse@example.com',
+        password: 'spouse-password',
+        email_confirm: true,
+        user_metadata: { name: 'Spouse' },
+      });
+      if (createdSpouse.error) throw createdSpouse.error;
+    }
+    const spouseAuth = createClient(conn.url, conn.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const signed = await spouseAuth.auth.signInWithPassword({ email: 'spouse@example.com', password: 'spouse-password' });
+    if (signed.error || !signed.data.session) throw signed.error ?? new Error('Spouse sign-in failed');
+    const householdId = (await user.rpc('household_people')).data![0].household_id;
+    const inserted = await user.from('tasks').insert({ title: `MCP shared file ${crypto.randomUUID()}`, household_id: householdId }).select('id').single();
+    if (inserted.error) throw inserted.error;
+    const taskId = inserted.data!.id as string;
+    created.push(taskId);
+    const uploadedFile = await call('upload_attachment', {
+      task: taskId,
+      name: 'owner.txt',
+      type: 'text/plain',
+      data: Buffer.from('from owner').toString('base64'),
+    });
+    const file = uploadedFile.file as { id: string };
+    uploaded.push(file.id);
+    const stored = await admin.from('attachments').select('user_id').eq('id', file.id).single();
+    expect(stored.data!.user_id).toBe(userId);
+
+    const listed = await call('list_attachments', { task: taskId }, signed.data.session.access_token);
+    expect(listed.files).toEqual([{ id: file.id, name: 'owner.txt', type: 'text/plain', size: 10 }]);
+    const downloaded = await call('download_attachment', { task: taskId, file: 'owner.txt' }, signed.data.session.access_token);
+    expect(Buffer.from(downloaded.data as string, 'base64').toString('utf8')).toBe('from owner');
+  });
 });

@@ -1,4 +1,4 @@
-import { COMPLETION_COLUMNS, SUBTASK_COLUMNS, TAG_COLUMNS, TASK_COLUMNS, TASK_TAG_COLUMNS, selectAllPages, type CompletionRow, type Scope, type SubtaskRow, type TagRow, type TaskRow, type TaskTagRow } from '@app/data';
+import { COMPLETION_COLUMNS, SUBTASK_COLUMNS, TAG_COLUMNS, TASK_COLUMNS, TASK_TAG_COLUMNS, loadHousehold, selectAllPages, type CompletionRow, type Scope, type SubtaskRow, type TagRow, type TaskRow, type TaskTagRow } from '@app/data';
 import { validateTask, type RepeatRule } from '@app/core';
 import { reset } from './commands.ts';
 
@@ -42,26 +42,36 @@ export function upgradeBackup(backup: Backup | BackupV1): Backup {
   return { ...backup, version: 2, tasks: backup.tasks.map(upgradeV1Task) };
 }
 
-/** Everything the user owns that is stored so far: tasks (including completed and Trash), positions, subtasks, tags and completion history. */
-export async function exportAll({ db, userId }: Scope): Promise<Backup> {
-  const tasks = await selectAllPages('export tasks', (from, to) =>
-    db.from('tasks').select(TASK_COLUMNS).eq('user_id', userId).order('created_at').order('id').range(from, to).returns<TaskRow[]>(),
-  );
+/** Everything the signed-in person can see: their tasks, household tasks owned by anyone, positions, subtasks, tags and completion history. */
+export async function exportAll(scope: Scope): Promise<Backup> {
+  const { db, userId } = scope;
+  const household = await loadHousehold(scope);
+  const visible = (row: TaskRow) => row.user_id === userId || (!!household.householdId && row.household_id === household.householdId);
+  const tasks = (
+    await selectAllPages('export tasks', (from, to) =>
+      db.from('tasks').select(TASK_COLUMNS).order('created_at').order('id').range(from, to).returns<TaskRow[]>(),
+    )
+  ).filter(visible);
+  const taskIds = new Set(tasks.map((task) => task.id));
   const positions = await selectAllPages('export positions', (from, to) =>
     db.from('task_positions').select('view_id,task_id,sort_key').eq('user_id', userId).order('view_id').order('task_id').range(from, to).returns<Backup['positions']>(),
   );
-  const subtasks = await selectAllPages('export subtasks', (from, to) =>
-    db.from('subtasks').select(SUBTASK_COLUMNS).eq('user_id', userId).order('task_id').order('sort_key').order('id').range(from, to).returns<SubtaskRow[]>(),
-  );
+  const subtasks = (
+    await selectAllPages('export subtasks', (from, to) =>
+      db.from('subtasks').select(SUBTASK_COLUMNS).order('task_id').order('sort_key').order('id').range(from, to).returns<SubtaskRow[]>(),
+    )
+  ).filter((row) => taskIds.has(row.task_id));
   const tags = await selectAllPages('export tags', (from, to) =>
     db.from('tags').select(TAG_COLUMNS).eq('user_id', userId).order('name').order('id').range(from, to).returns<TagRow[]>(),
   );
   const links = await selectAllPages('export task tags', (from, to) =>
     db.from('task_tags').select(TASK_TAG_COLUMNS).eq('user_id', userId).order('task_id').order('tag_id').range(from, to).returns<BackupTaskTag[]>(),
   );
-  const completions = await selectAllPages('export completions', (from, to) =>
-    db.from('task_completions').select(COMPLETION_COLUMNS).eq('user_id', userId).order('created_at').order('id').range(from, to).returns<CompletionRow[]>(),
-  );
+  const completions = (
+    await selectAllPages('export completions', (from, to) =>
+      db.from('task_completions').select(COMPLETION_COLUMNS).order('created_at').order('id').range(from, to).returns<CompletionRow[]>(),
+    )
+  ).filter((row) => taskIds.has(row.task_id));
   return {
     version: 2,
     exportedAt: new Date().toISOString(),

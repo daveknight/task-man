@@ -139,11 +139,15 @@ async function visibleDeletionPaths(scope: Scope): Promise<string[]> {
   const household = await loadHousehold(scope);
   const paths: string[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('file_deletions').select('storage_path,user_id').order('storage_path').range(from, from + 999);
+    const { data, error } = await db.from('file_deletions').select('storage_path,user_id,household_id').order('storage_path').range(from, from + 999);
     fail('list files to remove', error);
-    const page = (data ?? []) as { storage_path: string; user_id: string }[];
+    const page = (data ?? []) as { storage_path: string; user_id: string; household_id?: string | null }[];
     for (const row of page) {
       if (row.user_id === userId) {
+        paths.push(row.storage_path);
+        continue;
+      }
+      if (household.householdId && row.household_id === household.householdId) {
         paths.push(row.storage_path);
         continue;
       }

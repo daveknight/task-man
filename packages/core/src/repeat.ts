@@ -329,6 +329,8 @@ export interface OccurrenceSnapshot {
   subtasks: Subtask[];
   tagIds: string[];
   sortKey: string | null;
+  /** Home todos order at the time of the occurrence. Absent on rows recorded before this field. */
+  homeSortKey?: string | null;
   householdId?: string | null;
   assigneeId?: string | null;
 }
@@ -374,6 +376,8 @@ export interface OccurrenceInput {
   /** Completions and skips already stored, not including this one. */
   historyCount: number;
   sortKey: string | null;
+  /** Home todos position, stored beside the main-board key so undo from either view can check its own order. */
+  homeSortKey?: string | null;
   /**
    * Rows already stored. When present, an occurrence whose due date is already in this list
    * is refused, so the same occurrence can't be completed or skipped twice.
@@ -400,7 +404,7 @@ export function assertOccurrenceOpen(records: readonly OccurrenceRecord[], taskI
   throw new Error(existing.kind === 'skip' ? OCCURRENCE_ALREADY_SKIPPED : existing.kind === 'pass' ? OCCURRENCE_ALREADY_PASSED : OCCURRENCE_ALREADY_COMPLETED);
 }
 
-function snapshotOf(task: Task, sortKey: string | null): OccurrenceSnapshot {
+function snapshotOf(task: Task, sortKey: string | null, homeSortKey?: string | null): OccurrenceSnapshot {
   return {
     title: task.title,
     description: task.description ?? '',
@@ -418,9 +422,16 @@ function snapshotOf(task: Task, sortKey: string | null): OccurrenceSnapshot {
     subtasks: (task.subtasks ?? []).map((s) => ({ ...s })),
     tagIds: (task.tags ?? []).map((t) => t.id),
     sortKey,
+    ...(homeSortKey !== undefined ? { homeSortKey } : {}),
     householdId: task.householdId ?? null,
     assigneeId: task.assigneeId ?? null,
   };
+}
+
+/** The stored position undo checks for this view. Older rows only have the main-board key. */
+export function occurrenceSortKey(snapshot: OccurrenceSnapshot, home: boolean): string | null {
+  if (home && snapshot.homeSortKey !== undefined) return snapshot.homeSortKey ?? null;
+  return snapshot.sortKey;
 }
 
 /**
@@ -429,7 +440,7 @@ function snapshotOf(task: Task, sortKey: string | null): OccurrenceSnapshot {
  * stays. End (the repeat ran out, or Ends was reached) completes the task for good.
  */
 export function planOccurrence(input: OccurrenceInput): OccurrencePlan {
-  const { task, kind, on, now, historyCount, sortKey, id } = input;
+  const { task, kind, on, now, historyCount, sortKey, homeSortKey, id } = input;
   if (task.deletedAt) throw new Error("A task in Recently deleted can't be completed or skipped");
   if (task.completedAt) throw new Error(`"${task.title}" is already completed`);
   if (kind === 'pass') {
@@ -453,7 +464,7 @@ export function planOccurrence(input: OccurrenceInput): OccurrencePlan {
     kind,
     completedOn: on,
     completedAt: now,
-    snapshot: snapshotOf(task, sortKey),
+    snapshot: snapshotOf(task, sortKey, homeSortKey),
   };
   if (end) {
     return { outcome: 'end', task: { ...task, completedAt: now, completedOn: on }, record, resetSubtaskIds: [], clearPosition: false };
@@ -565,13 +576,14 @@ export interface UndoPlan {
  * occurrence left behind (it was edited, or this isn't a replay of that same occurrence).
  * `historyCount` is the number of other history rows that existed when it was recorded.
  */
-export function planUndoOccurrence(current: Task, record: OccurrenceRecord, historyCount: number, sortKey: string | null): UndoPlan {
+export function planUndoOccurrence(current: Task, record: OccurrenceRecord, historyCount: number, sortKey: string | null, home = false): UndoPlan {
   if (record.undoneAt) throw new Error(OCCURRENCE_EDITED);
   const snap = record.snapshot;
   if (!snap || snap.dueDate == null || (record.kind !== 'pass' && snap.repeat == null)) throw new Error('That occurrence has nothing to restore');
   const before = taskFromSnapshot(current, snap);
   const tagIds = (current.tags ?? []).map((t) => t.id);
   if (stable(tagIds) !== stable(snap.tagIds)) throw new Error(OCCURRENCE_EDITED);
+  const recorded = occurrenceSortKey(snap, home);
   const planned = planOccurrence({
     id: record.id,
     task: before,
@@ -579,9 +591,9 @@ export function planUndoOccurrence(current: Task, record: OccurrenceRecord, hist
     on: record.completedOn,
     now: record.completedAt,
     historyCount,
-    sortKey: snap.sortKey,
+    sortKey: recorded,
   });
-  const expectedKey = planned.outcome === 'advance' ? null : snap.sortKey;
+  const expectedKey = planned.outcome === 'advance' ? null : recorded;
   if (record.occurrenceDue !== snap.dueDate || !sameTaskState(current, planned.task) || (sortKey ?? null) !== expectedKey) {
     throw new Error(OCCURRENCE_EDITED);
   }
@@ -590,7 +602,7 @@ export function planUndoOccurrence(current: Task, record: OccurrenceRecord, hist
   const restored = record.kind === 'pass' ? { ...before, expiresAfterDue: false } : before;
   return {
     task: restored,
-    sortKey: snap.sortKey,
+    sortKey: recorded,
     subtaskDone: snap.subtasks.filter((s) => currentDone.get(s.id) !== s.done).map((s) => ({ id: s.id, done: s.done })),
     completionId: record.id,
     markUndone: record.kind === 'pass',

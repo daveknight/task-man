@@ -77,4 +77,41 @@ describe('expires after due date', () => {
     expect(cleared.dueDate).toBeNull();
     expect(cleared.expiresAfterDue).toBe(false);
   });
+
+  it('undo of a pass turns Expires after due date off on an unclaimed repeating household task', () => {
+    const repeating = task({
+      id: 'bins',
+      title: 'Bins out',
+      repeat: daily,
+      householdId: 'house',
+      assigneeId: null,
+      expiresAfterDue: true,
+    });
+    const planned = planPass({ id: 'pass-house', task: repeating, today: '2026-11-19', now: NOW, historyCount: 0, sortKey: 'home' });
+    expect(planned.task.expiresAfterDue).toBe(true);
+    const restored = planUndoOccurrence(planned.task, planned.record, 0, null);
+    expect(restored.task.dueDate).toBe('2026-11-18');
+    expect(restored.task.expiresAfterDue).toBe(false);
+    expect(restored.task.assigneeId ?? null).toBeNull();
+    expect(shouldPass(restored.task, '2026-11-19')).toBe(false);
+  });
+
+  it('lets Home todos undo a one-off pass from the home order, even when the main key differs', () => {
+    const planned = planPass({
+      id: 'pass-home',
+      task: task(),
+      today: '2026-11-19',
+      now: NOW,
+      historyCount: 0,
+      sortKey: 'main-pos',
+      homeSortKey: 'home-pos',
+    });
+    expect(planned.record.snapshot.homeSortKey).toBe('home-pos');
+    expect(taskHistory(planned.task, [planned.record], 'home-pos', [], true).filter(isOccurrenceHistory)[0]?.undoable).toBe(true);
+    expect(taskHistory(planned.task, [planned.record], 'main-pos', [], true).filter(isOccurrenceHistory)[0]?.undoable).toBe(false);
+    const restored = planUndoOccurrence(planned.task, planned.record, 0, 'home-pos', true);
+    expect(restored.sortKey).toBe('home-pos');
+    expect(restored.task.dueDate).toBe('2026-11-18');
+    expect(() => planUndoOccurrence(planned.task, planned.record, 0, 'main-pos', true)).toThrow(/edited/);
+  });
 });

@@ -1,4 +1,4 @@
-import { HOME_VIEW_ID, HOUSEHOLD_TAG_NAME, MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, householdTag, isHouseholdTag, orderTaskTags, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, withUnclaimedRepeatExpires, type ActivityRecord, type ChangePlan, type HouseholdMember, type HouseholdViewer, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { HOME_VIEW_ID, HOUSEHOLD_TAG_NAME, MAIN_VIEW_ID, OCCURRENCE_ALREADY_RECORDED, activeOccurrences, assertValid, householdTag, isHouseholdTag, localDate, onPersonalBoard, orderTaskTags, planNewTask, planPass, shouldPass, sortSubtasks, sortTags, taskPatch, withUnclaimedRepeatExpires, type ActivityRecord, type ChangePlan, type HouseholdMember, type HouseholdViewer, type ISODate, type OccurrencePlan, type OccurrenceRecord, type PositionWrite, type Subtask, type SubtaskChange, type Tag, type TagChange, type TagLink, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { drainFileDeletions } from './attachments.ts';
 import {
@@ -305,6 +305,27 @@ export async function writeOccurrence(scope: Scope, before: Task, plan: Occurren
 }
 
 /**
+ * Drain queued files, apply due passes, then read. A failed pass write is not ignored, so a
+ * caller never paints a task that should already have left the board.
+ */
+export async function loadBoardData(
+  scope: Scope,
+  today: ISODate,
+  online: boolean,
+  deps: {
+    drainFileDeletions: typeof drainFileDeletions;
+    applyDuePasses: (scope: Scope, today: ISODate) => Promise<number>;
+    loadSnapshot: typeof loadSnapshot;
+  } = { drainFileDeletions, applyDuePasses, loadSnapshot },
+): Promise<Snapshot> {
+  if (online) {
+    await deps.drainFileDeletions(scope).catch(() => {});
+    await deps.applyDuePasses(scope, today);
+  }
+  return deps.loadSnapshot(scope);
+}
+
+/**
  * Writes every pass that is due on `today`. Repeating tasks can pass more than once when several
  * due days have gone by. There is no background job: the board, the CLI and MCP apply this when
  * they load a day.
@@ -323,6 +344,7 @@ export async function applyDuePasses(scope: Scope, today: ISODate, now: string =
       now,
       historyCount: activeOccurrences(prior).length,
       sortKey: snapshot.positions.get(task.id) ?? null,
+      homeSortKey: snapshot.homePositions.get(task.id) ?? null,
       prior,
     });
     await writeOccurrence(scope, task, plan);
@@ -458,7 +480,7 @@ export async function writeTaskTagChange(scope: Scope, taskId: string, change: T
   fail('remove tag', (await db.from('task_tags').delete().eq('user_id', userId).eq('task_id', taskId).eq('tag_id', change.tagId)).error);
 }
 
-export async function writeAssignee(scope: Scope, taskId: string, assigneeId: string | null): Promise<void> {
+export async function writeAssignee(scope: Scope, taskId: string, assigneeId: string | null, today: ISODate = localDate()): Promise<void> {
   const household = await loadHousehold(scope);
   if (!household.householdId) throw new Error('No household');
   const current = await scope.db.from('tasks').select(TASK_COLUMNS).eq('id', taskId).maybeSingle<TaskRow>();
@@ -479,6 +501,17 @@ export async function writeAssignee(scope: Scope, taskId: string, assigneeId: st
       })
       .eq('id', taskId)).error,
   );
+  // Take puts the task on this person's board. Give them a main-board place if they do not already have one.
+  if (assigneeId && assigneeId === household.memberId) await placeTakenTask(scope, taskId, today);
+}
+
+async function placeTakenTask(scope: Scope, taskId: string, today: ISODate): Promise<void> {
+  const snapshot = await loadSnapshot(scope);
+  if (snapshot.positions.has(taskId)) return;
+  const task = snapshot.tasks.find((row) => row.id === taskId);
+  if (!task) return;
+  const peers = snapshot.tasks.filter((row) => onPersonalBoard(row, snapshot.household));
+  await writePositions(scope, planNewTask(peers, snapshot.positions, task, today), MAIN_VIEW_ID);
 }
 
 export async function addKid(scope: Scope, name: string): Promise<HouseholdMember> {

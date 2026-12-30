@@ -4,6 +4,7 @@
  */
 import { isOccurrenceHistory } from '@app/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { applyDuePasses, loadSnapshot } from '@app/data';
 import { loadCompletedLog } from '../src/commands.ts';
 import { adminClient, devUserId } from '../src/db.ts';
 import { addTask, editTask, historyTask, showTask, undoneTask, type Context } from '../src/tasks.ts';
@@ -124,5 +125,33 @@ describe('expires after due date', () => {
       { kind: 'pass', occurrence_due: '2026-11-17', completed_on: '2026-11-18' },
       { kind: 'pass', occurrence_due: '2026-11-18', completed_on: NEXT },
     ]);
+  });
+
+  it('undo of an unclaimed repeating household pass turns expiry off', async () => {
+    const created = await add('bins', { due: '2026-11-18', tags: 'Household', repeat: { repeat: 'weekly' } });
+    expect(created.task.expiresAfterDue).toBe(true);
+    expect(created.task.assigneeId ?? null).toBeNull();
+    const later = { ...ctx, today: NEXT, now: '2026-11-19T19:00:00.000Z' };
+    const passed = await showTask(later, created.task.id);
+    expect(passed.task.dueDate).toBe('2026-11-25');
+    const restored = await undoneTask(later, created.task.id);
+    expect(restored.task.dueDate).toBe('2026-11-18');
+    expect(restored.task.expiresAfterDue).toBe(false);
+    const still = await showTask(later, created.task.id);
+    expect(still.task.expiresAfterDue).toBe(false);
+    expect(still.task.dueDate).toBe('2026-11-18');
+  });
+
+  it('records both the main and Home todos positions on an automatic pass', async () => {
+    const created = await add('home-pass', { due: '2026-11-18', expiresAfterDue: true, tags: 'Household' });
+    await admin.from('task_positions').upsert([
+      { user_id: ctx.scope.userId, view_id: 'main', task_id: created.task.id, sort_key: 'main-key' },
+      { user_id: ctx.scope.userId, view_id: 'home', task_id: created.task.id, sort_key: 'home-key' },
+    ]);
+    await applyDuePasses(ctx.scope, NEXT, '2026-11-19T19:00:00.000Z');
+    const snapshot = await loadSnapshot(ctx.scope);
+    const record = snapshot.completions.find((row) => row.taskId === created.task.id);
+    expect(record?.snapshot.sortKey).toBe('main-key');
+    expect(record?.snapshot.homeSortKey).toBe('home-key');
   });
 });

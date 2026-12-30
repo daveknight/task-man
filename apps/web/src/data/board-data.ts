@@ -1,5 +1,5 @@
-import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, assignTask, HOME_VIEW_ID, isHouseholdTag, localDate, MAIN_VIEW_ID, planChange, planNewTask, shareTask, unshareTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
-import { addKid, applyDuePasses, deleteForever, drainFileDeletions, insertTask, loadSnapshot, searchTasks, writeAssignee, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type SearchOptions, type Snapshot } from '@app/data';
+import { applyPlan, applySubtaskChange, applyTagChange, applyTaskTagChange, assignTask, HOME_VIEW_ID, isHouseholdTag, localDate, MAIN_VIEW_ID, onPersonalBoard, planChange, planNewTask, shareTask, unshareTask, type ISODate, type OccurrencePlan, type PositionWrite, type SubtaskChange, type TagChange, type Task, type TaskTagChange, type UndoPlan } from '@app/core';
+import { addKid, deleteForever, insertTask, loadBoardData, loadSnapshot, searchTasks, writeAssignee, writeChange, writeOccurrence, writeSubtaskChange, writeTagChange, writeTaskTagChange, writeUndoOccurrence, type Scope, type SearchOptions, type Snapshot } from '@app/data';
 import { pinnedToday } from '@/lib/today';
 import { keepPreviousData, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
@@ -36,13 +36,9 @@ export function useSnapshot() {
       const current = await taskScope();
       // Files removed with a task, including by the daily purge, are queued until the
       // Storage API deletes them. A failure here must not hide the board.
-      if (navigator.onLine) {
-        await drainFileDeletions(current).catch(() => {});
-        // Passes are writes. Apply them before the snapshot is read, so the board never
-        // paints a task that already expired. Offline stays read-only.
-        await applyDuePasses(current, boardToday()).catch(() => {});
-      }
-      const snapshot = await loadSnapshot(current);
+      // Passes are writes. Apply them before the snapshot is read, so the board never
+      // paints a task that already expired. Offline stays read-only.
+      const snapshot = await loadBoardData(current, boardToday(), navigator.onLine);
       rememberLoaded(snapshot);
       return displayedSnapshot(snapshot);
     },
@@ -240,7 +236,12 @@ export function useTaskWrites(today: ISODate, home = false) {
       if (assigneeId == null && !task.householdId) return;
       const after = assignTask(task, householdId, assigneeId);
       const tasks = snapshot.tasks.map((t) => (t.id === task.id ? after : t));
-      await run({ ...snapshot, tasks }, (s) => writeAssignee(s, task.id, assigneeId));
+      const positions = new Map(snapshot.positions);
+      if (assigneeId && assigneeId === snapshot.household.memberId && !positions.has(task.id)) {
+        const peers = tasks.filter((row) => onPersonalBoard(row, snapshot.household));
+        for (const write of planNewTask(peers, positions, after, today)) positions.set(write.taskId, write.sortKey);
+      }
+      await run({ ...snapshot, tasks, positions }, (s) => writeAssignee(s, task.id, assigneeId, today));
     },
     [current, run],
   );
