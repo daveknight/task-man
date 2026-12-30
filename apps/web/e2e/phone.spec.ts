@@ -301,6 +301,9 @@ test('pressing and holding the row body drags, shows a drop line, and the overla
   }
   await page.waitForTimeout(150);
   await expect(page.locator('[data-slot=drop-line]')).toBeVisible();
+  const lineBox = (await page.locator('[data-slot=drop-line]').boundingBox())!;
+  const overlayBox = (await page.locator('[data-slot=drag-overlay]').boundingBox())!;
+  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(overlayBox.y + 2);
   await expect(page.locator('[data-slot=task-row]', { hasText: title }).last()).toBeVisible();
   const recording = await recordDrop(page, title);
   await touch('touchEnd', x, first.y + 4);
@@ -310,8 +313,37 @@ test('pressing and holding the row body drags, shows a drop line, and the overla
   const landed = (await row(page, title).boundingBox())!.y;
   const overlay = frames.map((f) => f.overlay).filter((o): o is number => o !== null);
   expect(overlay.length).toBeGreaterThan(0);
-  expect(Math.max(...overlay)).toBeLessThanOrEqual(landed + 20);
   expect(Math.abs(overlay[overlay.length - 1]! - landed)).toBeLessThanOrEqual(4);
+});
+
+test('the phone drop line can sit at the bottom of the list', async ({ page }) => {
+  const title = 'Schedule next drum lesson';
+  const before = await titlesIn(page, 'in_progress');
+  expect(before[0]).toBe(title);
+  const source = (await row(page, title).boundingBox())!;
+  const last = (await row(page, before[before.length - 1]!).boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const x = source.x + source.width * 0.55;
+  const y = source.y + source.height / 2;
+  await touch('touchStart', x, y);
+  await page.waitForTimeout(450);
+  const bottom = last.y + last.height - 3;
+  for (let i = 1; i <= 12; i++) {
+    await touch('touchMove', x, y + ((bottom - y) * i) / 12);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(150);
+  const line = page.locator('[data-slot=drop-line]');
+  await expect(line).toBeVisible();
+  await expect(line).toHaveAttribute('data-edge', 'after');
+  const lineBox = (await line.boundingBox())!;
+  const overlayBox = (await page.locator('[data-slot=drag-overlay]').boundingBox())!;
+  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(overlayBox.y + 2);
+  expect(lineBox.y).toBeGreaterThan(last.y);
+  await touch('touchEnd', x, bottom);
+  await expect.poll(() => titlesIn(page, 'in_progress')).toEqual([...before.slice(1), title]);
 });
 
 test('phone rows have no reorder handle, and titles still line up with section titles', async ({ page }) => {

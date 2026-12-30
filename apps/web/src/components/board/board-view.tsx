@@ -26,11 +26,12 @@ import {
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
+  type Modifier,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { createContext, useContext, useMemo, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { Icon } from '@/components/icon';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { usePersistedBoolean } from '@/lib/persisted';
@@ -42,6 +43,35 @@ import { PHONE_QUERY } from './surface';
 import { TaskRow, TaskRowContent } from './task-row';
 
 const PhoneDragContext = createContext<{ phone: boolean; activeId: string | null; overId: string | null }>({ phone: false, activeId: null, overId: null });
+const SectionTasksContext = createContext<{ sectionId: string; taskIds: readonly string[] }>({ sectionId: '', taskIds: [] });
+
+/**
+ * Where a phone drop lands in this section, matching `onDragEnd`. The line is drawn on that edge so
+ * a drop at the bottom of the list can show a line after the last row.
+ */
+function phoneDropEdge(
+  taskIds: readonly string[],
+  activeId: string | null,
+  overId: string | null,
+  sectionId: string,
+  taskId: string,
+): 'before' | 'after' | null {
+  if (!activeId || !overId || !sectionId) return null;
+  const from = taskIds.indexOf(activeId);
+  const overIndex = taskIds.indexOf(overId);
+  const listLength = from === -1 ? taskIds.length : taskIds.length - 1;
+  const dest = overId === `section:${sectionId}` ? listLength : overIndex === -1 ? null : overIndex;
+  if (dest === null) return null;
+  if (from !== -1 && dest === from) return null;
+  const lastId = taskIds[taskIds.length - 1];
+  if (from === -1) {
+    if (overId === `section:${sectionId}`) return taskId === lastId ? 'after' : null;
+    return taskId === overId ? 'before' : null;
+  }
+  if (dest >= listLength) return taskId === lastId ? 'after' : null;
+  if (dest > from) return taskId === taskIds[dest] ? 'after' : null;
+  return taskId === taskIds[dest] ? 'before' : null;
+}
 
 export const SECTION_TITLES: Record<Section, string> = {
   in_progress: 'In Progress',
@@ -194,8 +224,17 @@ function LeaveFold({ id, ghost, entering, children }: { id: string; ghost?: Move
 
 function DropLine({ taskId }: { taskId: string }) {
   const { phone, activeId, overId } = useContext(PhoneDragContext);
-  if (!phone || !activeId || overId !== taskId || activeId === taskId) return null;
-  return <div data-slot="drop-line" aria-hidden className="pointer-events-none absolute inset-x-3 top-0 z-20 h-0.5 rounded-full bg-link" />;
+  const { sectionId, taskIds } = useContext(SectionTasksContext);
+  const edge = phone ? phoneDropEdge(taskIds, activeId, overId, sectionId, taskId) : null;
+  if (!edge) return null;
+  return (
+    <div
+      data-slot="drop-line"
+      data-edge={edge}
+      aria-hidden
+      className={cn('pointer-events-none absolute inset-x-3 z-30 h-0.5 rounded-full bg-link', edge === 'before' ? 'top-0' : 'bottom-0')}
+    />
+  );
 }
 
 function SortableRow({ ghost, entering, ...props }: RowProps) {
@@ -294,6 +333,7 @@ function SectionView({
   const draggableKind = dnd && section.id !== 'completed' && section.id !== 'trash' ? 'draggable' : 'plain';
   const rows = section.tasks.map((t) => Row(t, reorderable ? 'sortable' : draggableKind));
   const sortableIds = section.tasks.filter((t) => moves.get(t.id)?.from !== section.id).map((t) => t.id);
+  const sectionTaskIds = section.tasks.map((t) => t.id);
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} data-section={section.id} className="flex flex-col">
@@ -320,34 +360,36 @@ function SectionView({
       <Fold className="pointer-events-none -m-0.5 p-0.5 *:pointer-events-auto">
         <div ref={setNodeRef} className={cn('rounded-xl max-sm:rounded-none', isOver && 'ring-2 ring-ring max-sm:ring-inset')} data-drop-target={section.id}>
           <RowList className="max-sm:rounded-none">
-            {reorderable ? (
-              <SortableContext id={section.id} items={sortableIds} strategy={verticalListSortingStrategy}>
-                {rows}
-              </SortableContext>
-            ) : (
-              rows
-            )}
-            {section.count === 0 && dragging && (
-              <div className="flex min-h-row items-center pr-row-x pl-task-lead text-footnote text-muted-foreground">Drop here</div>
-            )}
-            {later.length > 0 && (
-              <Collapsible open={laterOpen} onOpenChange={setLaterOpen} data-later>
-                <CollapsibleTrigger className="flex min-h-row w-full items-center gap-row-gap pr-row-x pl-task-lead text-left text-body text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50">
-                  <span className="flex size-checkbox items-center justify-center">
-                    <Icon name="waiting" className="size-icon" />
-                  </span>
-                  <span className="optical-center flex-1">
-                    {laterOpen ? 'Hide' : 'Show'} {later.length} hidden until later
-                  </span>
-                  <Caret open={laterOpen} />
-                </CollapsibleTrigger>
-                <Fold>
-                  <div className="*:relative [&>*]:before:absolute [&>*]:before:top-0 [&>*]:before:right-0 [&>*]:before:left-task-separator-inset phone:[&>*]:before:left-separator-inset [&>*]:before:z-10 [&>*]:before:h-px [&>*]:before:bg-border">
-                    {later.map((t) => Row(t, draggableKind, 'waiting_later'))}
-                  </div>
-                </Fold>
-              </Collapsible>
-            )}
+            <SectionTasksContext.Provider value={{ sectionId: section.id, taskIds: sectionTaskIds }}>
+              {reorderable ? (
+                <SortableContext id={section.id} items={sortableIds} strategy={verticalListSortingStrategy}>
+                  {rows}
+                </SortableContext>
+              ) : (
+                rows
+              )}
+              {section.count === 0 && dragging && (
+                <div className="flex min-h-row items-center pr-row-x pl-task-lead text-footnote text-muted-foreground">Drop here</div>
+              )}
+              {later.length > 0 && (
+                <Collapsible open={laterOpen} onOpenChange={setLaterOpen} data-later>
+                  <CollapsibleTrigger className="flex min-h-row w-full items-center gap-row-gap pr-row-x pl-task-lead text-left text-body text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50">
+                    <span className="flex size-checkbox items-center justify-center">
+                      <Icon name="waiting" className="size-icon" />
+                    </span>
+                    <span className="optical-center flex-1">
+                      {laterOpen ? 'Hide' : 'Show'} {later.length} hidden until later
+                    </span>
+                    <Caret open={laterOpen} />
+                  </CollapsibleTrigger>
+                  <Fold>
+                    <div className="*:relative [&>*]:before:absolute [&>*]:before:top-0 [&>*]:before:right-0 [&>*]:before:left-task-separator-inset phone:[&>*]:before:left-separator-inset [&>*]:before:z-10 [&>*]:before:h-px [&>*]:before:bg-border">
+                      {later.map((t) => Row(t, draggableKind, 'waiting_later'))}
+                    </div>
+                  </Fold>
+                </Collapsible>
+              )}
+            </SectionTasksContext.Provider>
           </RowList>
         </div>
       </Fold>
@@ -362,8 +404,15 @@ function SectionView({
  */
 /** Upcoming has no row slots, so a pointer inside it wins over the nearest row elsewhere. */
 const collision: CollisionDetection = (args) => {
-  const upcoming = pointerWithin(args).find((c) => c.id === 'section:upcoming');
-  return upcoming ? [upcoming] : closestCenter(args);
+  const hits = pointerWithin(args);
+  const upcoming = hits.find((c) => c.id === 'section:upcoming');
+  if (upcoming) return [upcoming];
+  // Phone: the floating row is shifted below the finger, so hit-test the pointer, and prefer a row over its section.
+  if (typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches && hits.length) {
+    const row = hits.find((c) => !String(c.id).startsWith('section:'));
+    return row ? [row] : hits;
+  }
+  return closestCenter(args);
 };
 
 /**
@@ -400,6 +449,8 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   const [active, setActive] = useState<Task | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const overlayShift = useRef(0);
+  const shiftPhoneOverlay = useCallback<Modifier>(({ transform }) => ({ ...transform, y: transform.y + overlayShift.current }), []);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 350, tolerance: 8 } }),
@@ -421,6 +472,7 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
     setOverId(null);
     suppressRowOpen();
     delete document.body.dataset.rowDragging;
+    overlayShift.current = 0;
     const task = all.find((t) => t.id === a.id);
     if (!task || !over || !actions || !positions) return;
     const from = listOf(String(a.id));
@@ -467,21 +519,27 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
         onDragStart={({ active: a }: DragStartEvent) => {
           suppressRowOpen();
           document.body.dataset.rowDragging = 'true';
-          setActive(all.find((t) => t.id === a.id) ?? null);
+          const task = all.find((t) => t.id === a.id) ?? null;
+          // Drop the floating row below the finger so the insertion line stays visible above it,
+          // including when the line sits on the bottom edge of the hovered row.
+          const source = task ? document.querySelector(`[data-slot=task-row][data-task-id="${task.id}"]`) : undefined;
+          overlayShift.current = phone ? (source?.getBoundingClientRect().height ?? 48) + 24 : 0;
+          setActive(task);
         }}
         onDragOver={({ over }) => setOverId(over ? String(over.id) : null)}
         onDragCancel={() => {
           suppressRowOpen();
           delete document.body.dataset.rowDragging;
+          overlayShift.current = 0;
           setActive(null);
           setOverId(null);
         }}
         onDragEnd={onDragEnd}
       >
         {content}
-        <DragOverlay>
+        <DragOverlay modifiers={phone ? [shiftPhoneOverlay] : undefined}>
           {active && (
-            <div className={cn('overflow-hidden rounded-lg bg-card shadow-lg ring-1 ring-border', phone && 'scale-[1.02]')}>
+            <div data-slot="drag-overlay" className={cn('overflow-hidden rounded-lg bg-card shadow-lg ring-1 ring-border', phone && 'scale-[1.02]')}>
               <TaskRowContent
                 task={active}
                 today={props.today}
