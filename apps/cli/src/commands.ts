@@ -3,6 +3,8 @@ import {
   buildBoard,
   buildCompletedLog,
   MAIN_VIEW_ID,
+  onCompletedLog,
+  onHomeTodos,
   onPersonalBoard,
   onPersonalTrash,
   placementFor,
@@ -115,10 +117,26 @@ export async function loadBoard(
   });
 }
 
+/** Home todos: every household task, grouped and ordered like the app. */
+export async function loadHomeTodos(db: SupabaseClient, userId: string, today: ISODate): Promise<Board<BoardTask>> {
+  await applyDuePasses({ db, userId }, today);
+  const snapshot = await loadSnapshot({ db, userId });
+  const visible = snapshot.tasks.filter((task) => onHomeTodos(task));
+  const tasks: BoardTask[] = visible.map((task) => ({
+    ...task,
+    placement: placementFor(task, today),
+    sortKey: snapshot.homePositions.get(task.id) ?? null,
+    hasDescription: (task.description ?? '').trim() !== '',
+    overdue: !!task.dueDate && task.dueDate < today && !task.completedAt,
+    subtaskCount: subtaskCount(task.subtasks),
+  }));
+  return buildBoard(tasks, snapshot.homePositions, today, {});
+}
+
 /** The completed log, grouped the same way the app shows it. */
 export async function loadCompletedLog(db: SupabaseClient, userId: string, today: ISODate): Promise<CompletedLog> {
   await applyDuePasses({ db, userId }, today);
   const snapshot = await loadSnapshot({ db, userId });
-  const visible = snapshot.tasks.filter((task) => onPersonalBoard(task, snapshot.household) || (!!task.completedAt && onPersonalTrash(task, snapshot.household)));
+  const visible = snapshot.tasks.filter((task) => onCompletedLog(task, snapshot.household));
   return buildCompletedLog(visible, snapshot.completions, today);
 }

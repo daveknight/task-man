@@ -29,6 +29,8 @@ export interface BoardMenuProps {
   onTrash?: () => void;
   /** Opens the completed log, the read-only "what I finished" screen. */
   onCompletedLog?: () => void;
+  /** Opens Home todos, the household list. */
+  onHomeTodos?: () => void;
   /** The signed-in account, with its sign-out. Left out on the static design screens. */
   account?: { email: string; onSignOut: () => void };
   /** Opens Settings, where storage use is shown. */
@@ -36,7 +38,7 @@ export interface BoardMenuProps {
 }
 
 /** The board menu: Show completed, the completed log, View recently deleted, and the Appearance setting. */
-export function BoardMenu({ defaultOpen, showCompleted = false, onShowCompletedChange, onTrash, onCompletedLog, account, onSettings }: BoardMenuProps) {
+export function BoardMenu({ defaultOpen, showCompleted = false, onShowCompletedChange, onTrash, onCompletedLog, onHomeTodos, account, onSettings }: BoardMenuProps) {
   const { appearance, setAppearance } = useAppearance();
   return (
     <DropdownMenu defaultOpen={defaultOpen}>
@@ -48,6 +50,7 @@ export function BoardMenu({ defaultOpen, showCompleted = false, onShowCompletedC
           <DropdownMenuCheckboxItem checked={showCompleted} onCheckedChange={(checked) => onShowCompletedChange?.(checked)}>
             Show completed
           </DropdownMenuCheckboxItem>
+          <DropdownMenuItem onClick={onHomeTodos}>Home todos</DropdownMenuItem>
           <DropdownMenuItem onClick={onCompletedLog}>Completed log</DropdownMenuItem>
           <DropdownMenuItem onClick={onTrash}>View recently deleted</DropdownMenuItem>
           <DropdownMenuItem onClick={() => onSettings?.()}>
@@ -117,6 +120,12 @@ export function Toolbar({
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-large-title font-bold tracking-tight">{title}</h1>
         </div>
+        {onBack && onAdd && (
+          <Button className="mr-1 max-md:hidden pointer-coarse:mr-0 pointer-coarse:h-control" disabled={addDisabled} onClick={onAdd}>
+            <Icon name="add" weight="bold" data-icon="inline-start" />
+            <span className="optical-center">Add task</span>
+          </Button>
+        )}
         {!onBack && (
           <>
             {/* Phones get `AddTaskFab` instead. */}

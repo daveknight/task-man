@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   closeFileAction,
+  closeHomeAction,
   closeLogAction,
   closeTaskAction,
   logReturnAddress,
   openFileAction,
+  openHomeAction,
   openLogAction,
   openTaskAction,
   parseOverlayPath,
@@ -17,12 +19,15 @@ export type OverlayController = {
   taskId: string | null;
   fileId: string | null;
   log: boolean;
+  home: boolean;
   openTask: (taskId: string) => void;
   closeTask: () => void;
   openFile: (taskId: string, fileId: string) => void;
   closeFile: () => void;
   openLog: () => void;
   closeLog: () => void;
+  openHome: () => void;
+  closeHome: () => void;
 };
 
 const OverlayHistoryContext = createContext<OverlayController | null>(null);
@@ -37,7 +42,7 @@ function readState(): OverlayHistoryState | null {
 }
 
 /**
- * The open task, image preview, and completed log, kept in the address bar.
+ * The open task, image preview, completed log, and Home todos, kept in the address bar.
  * Browser Back and Forward move the same state. Closing from the screen uses
  * Back when this screen pushed the entry, so Forward opens it again.
  */
@@ -75,7 +80,7 @@ export function useOverlayHistory(): OverlayController {
   const openTask = useCallback(
     (taskId: string) => {
       const now = parseOverlayPath(window.location.pathname);
-      apply(openTaskAction(now, taskId, window.location.search), { taskId, fileId: null, log: false });
+      apply(openTaskAction(now, taskId, window.location.search), { taskId, fileId: null, log: false, home: now.home });
     },
     [apply],
   );
@@ -83,24 +88,24 @@ export function useOverlayHistory(): OverlayController {
   const openFile = useCallback(
     (taskId: string, fileId: string) => {
       const now = parseOverlayPath(window.location.pathname);
-      apply(openFileAction(now, taskId, fileId, window.location.search), { taskId, fileId, log: false });
+      apply(openFileAction(now, taskId, fileId, window.location.search), { taskId, fileId, log: false, home: now.home });
     },
     [apply],
   );
 
   const closeFile = useCallback(() => {
     const now = parseOverlayPath(window.location.pathname);
-    apply(closeFileAction(now, readState(), window.location.search), { taskId: now.taskId, fileId: null, log: false });
+    apply(closeFileAction(now, readState(), window.location.search), { taskId: now.taskId, fileId: null, log: false, home: now.home });
   }, [apply]);
 
   const closeTask = useCallback(() => {
     const now = parseOverlayPath(window.location.pathname);
-    apply(closeTaskAction(now, readState(), window.location.search), { taskId: null, fileId: null, log: false });
+    apply(closeTaskAction(now, readState(), window.location.search), { taskId: null, fileId: null, log: false, home: now.home });
   }, [apply]);
 
   const openLog = useCallback(() => {
     const now = parseOverlayPath(window.location.pathname);
-    apply(openLogAction(now, window.location.search), { taskId: null, fileId: null, log: true });
+    apply(openLogAction(now, window.location.search), { taskId: null, fileId: null, log: true, home: false });
   }, [apply]);
 
   const closeLog = useCallback(() => {
@@ -109,9 +114,32 @@ export function useOverlayHistory(): OverlayController {
     apply(closeLogAction(now, state, window.location.search), logReturnAddress(state));
   }, [apply]);
 
+  const openHome = useCallback(() => {
+    const now = parseOverlayPath(window.location.pathname);
+    apply(openHomeAction(now, window.location.search), { taskId: null, fileId: null, log: false, home: true });
+  }, [apply]);
+
+  const closeHome = useCallback(() => {
+    const now = parseOverlayPath(window.location.pathname);
+    apply(closeHomeAction(now, readState(), window.location.search), { taskId: null, fileId: null, log: false, home: false });
+  }, [apply]);
+
   return useMemo(
-    () => ({ taskId: address.taskId, fileId: address.fileId, log: address.log, openTask, closeTask, openFile, closeFile, openLog, closeLog }),
-    [address.taskId, address.fileId, address.log, openTask, closeTask, openFile, closeFile, openLog, closeLog],
+    () => ({
+      taskId: address.taskId,
+      fileId: address.fileId,
+      log: address.log,
+      home: address.home,
+      openTask,
+      closeTask,
+      openFile,
+      closeFile,
+      openLog,
+      closeLog,
+      openHome,
+      closeHome,
+    }),
+    [address.taskId, address.fileId, address.log, address.home, openTask, closeTask, openFile, closeFile, openLog, closeLog, openHome, closeHome],
   );
 }
 

@@ -5,7 +5,7 @@ import { APP_NAME, CAPTURE_MAX_CHARS, localDate, resolveDate, type ISODate } fro
 import { addKid, loadSnapshot } from '@app/data';
 import { exportAll, importAll, type Backup, type BackupV1 } from './backup.ts';
 import { applyCapture, captureJson, fetchCaptureReply, formatCapture, recordedReply, reviewRecorded } from './capture.ts';
-import { loadBoard, loadCompletedLog, reset, seed } from './commands.ts';
+import { loadBoard, loadCompletedLog, loadHomeTodos, reset, seed } from './commands.ts';
 import { DEFAULT_SEED_FILE } from './config.ts';
 import { adminClient, devUserId } from './db.ts';
 import { formatBoard, formatCompletedLog, formatHistory, formatRepeat, formatSubtasks, formatTask } from './format.ts';
@@ -41,6 +41,7 @@ Board and data:
   seed [--file seed/tasks.json] [--reset]   load fixtures, dates relative to today
   reset                                     wipe all data for the dev user
   board [--completed] [--trash]             the main view, grouped and ordered like the app
+  home                                      Home todos, grouped and ordered like the app
   log                                       what you finished, by week and day, newest first
   export                                    print a JSON backup (redirect it to a file)
   import <file> [--reset]                   load a backup; --reset replaces existing data
@@ -250,6 +251,11 @@ async function main(argv: string[]): Promise<void> {
     }
     case 'board': {
       const board = await loadBoard(db, ctx.scope.userId, { today: day, completed: values.completed, trash: values.trash });
+      print(board, formatBoard(board));
+      return;
+    }
+    case 'home': {
+      const board = await loadHomeTodos(db, ctx.scope.userId, day);
       print(board, formatBoard(board));
       return;
     }

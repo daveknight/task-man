@@ -96,6 +96,7 @@ test('a repeating household task comes back unclaimed', async ({ page }) => {
   await page.getByRole('checkbox', { name: 'Complete Bins out' }).click();
   await expect.poll(() => showTask('Bins out').task.assigneeId).toBeNull();
   expect(showTask('Bins out').task.householdId).toBeTruthy();
+  expect(cliJson<{ task: { expiresAfterDue?: boolean } }>('show', 'Bins out').task.expiresAfterDue).toBe(true);
   await page.reload();
   await expect(row(page, 'Bins out')).toHaveCount(0);
 });

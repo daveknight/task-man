@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { sheetFillsScreen } from '../src/components/board/task-sheet-frame';
 import { dictationProbe, installDictation, speak } from './dictation-fake';
-import { cliJson, findTask, openBoard, recordDrop, reseed, row, section, showTask, tagNames, titlesIn, TODAY } from './helpers';
+import { cli, cliJson, findTask, openBoard, recordDrop, reseed, row, section, showTask, tagNames, titlesIn, TODAY } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   reseed();
@@ -473,4 +473,20 @@ test('the task sheet has one attachment + Add link', async ({ page }) => {
 
   await fileRow.getByRole('button', { name: 'Remove dot.png' }).tap();
   await expect(files.locator('[data-slot=file-row]')).toHaveCount(0);
+});
+
+test('Home todos sits under the status bar, Take is on the row, and Back returns to the board', async ({ page }) => {
+  cli('add', 'Take out recycling', '--tags', 'Household');
+  await page.reload();
+  await page.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await page.getByRole('menuitem', { name: 'Home todos', exact: true }).tap();
+  await expect(page.getByRole('heading', { name: 'Home todos' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home todos' })).toBeInViewport();
+  await expect(row(page, 'Take out recycling')).toBeVisible();
+  await expect(row(page, 'Take out recycling').locator('[data-slot=tag-chip]')).toHaveCount(0);
+  await row(page, 'Take out recycling').getByRole('button', { name: 'Take', exact: true }).tap();
+  await expect(row(page, 'Take out recycling').locator('[data-slot=assignee-name]')).toHaveText('Dev User');
+  await page.getByRole('button', { name: 'Back' }).tap();
+  await expect(page.getByRole('heading', { name: 'TaskMan' })).toBeVisible();
+  await expect(row(page, 'Take out recycling')).toBeVisible();
 });

@@ -245,6 +245,16 @@ From household planner phase 1. The Household tag shares a task. Unclaimed share
 - [ ] Task sheet: Household tag on a shared task – desktop 1440
 - [ ] Board: assigned household task on the assignee's list – desktop 1440
 
+## Home todos
+
+From household planner phase 3. Open **Home todos** in the board menu, or go to `/home`. The list is every task with the Household tag. Rows show no tags. An unclaimed row has **Take**. Taking it keeps it here, shows who has it, and puts it on that person's board. Assigning another member does the same for them. Kids can be named without a login. An unclaimed repeating household task uses Expires after due date; the completed log labels a pass **Expired**.
+
+- [ ] Home todos: unclaimed task with Take, no tag chips – desktop 1440, light and dark
+- [ ] After Take: the row stays, shows the signed-in name, and the task is on the personal board – desktop 1440
+- [ ] Assigned to a kid: the row shows the kid's name and stays off every personal board – desktop 1440
+- [ ] Empty: “No home todos yet.” – desktop 1440
+- [ ] Phone: Home todos under the status bar, Take on the row, Back returns to the board – phone
+
 ## Search
 
 - [x] Search: query “pa” with results – desktop 1440

@@ -3,9 +3,12 @@ import {
   assignTask,
   checkTagName,
   householdTag,
+  onCompletedLog,
+  onHomeTodos,
   onPersonalBoard,
   planOccurrence,
   shareTask,
+  takeTask,
   unshareTask,
   type HouseholdMember,
   type HouseholdViewer,
@@ -85,5 +88,35 @@ describe('household sharing', () => {
     expect(plan.task.householdId).toBe(HOUSEHOLD);
     expect(plan.task.assigneeId).toBeNull();
     expect(plan.record.snapshot.assigneeId).toBe(DAVE.id);
+    expect(plan.task.expiresAfterDue).toBe(true);
+  });
+
+  it('lists household tasks on Home todos, claimed or not', () => {
+    expect(onHomeTodos(shareTask(task(), HOUSEHOLD))).toBe(true);
+    expect(onHomeTodos(assignTask(task(), HOUSEHOLD, DAVE.id))).toBe(true);
+    expect(onHomeTodos(task())).toBe(false);
+  });
+
+  it('Take assigns the signed-in member and keeps the Household tag', () => {
+    const taken = takeTask(shareTask(task(), HOUSEHOLD), HOUSEHOLD, DAVE.id);
+    expect(taken.assigneeId).toBe(DAVE.id);
+    expect(taken.householdId).toBe(HOUSEHOLD);
+    expect(onPersonalBoard(taken, dave)).toBe(true);
+    expect(onHomeTodos(taken)).toBe(true);
+  });
+
+  it('keeps an unclaimed household task on the completed log so a pass can show as Expired', () => {
+    const shared = shareTask(task({ dueDate: '2026-11-18', repeat: { mode: 'schedule', freq: 'weekly', interval: 1 } }), HOUSEHOLD);
+    expect(onCompletedLog(shared, dave)).toBe(true);
+    expect(onPersonalBoard(shared, dave)).toBe(false);
+  });
+
+  it('turns on Expires after due date for an unclaimed repeating household task', () => {
+    const repeating = shareTask(task({ dueDate: '2026-11-18', repeat: { mode: 'schedule', freq: 'weekly', interval: 1 } }), HOUSEHOLD);
+    expect(repeating.expiresAfterDue).toBe(true);
+    const claimed = assignTask(repeating, HOUSEHOLD, DAVE.id);
+    expect(claimed.expiresAfterDue).toBe(true);
+    const once = shareTask(task({ dueDate: '2026-11-18' }), HOUSEHOLD);
+    expect(once.expiresAfterDue).toBeFalsy();
   });
 });

@@ -1,4 +1,4 @@
-import { actionsFor, dueGroupFor, subtaskCount, waitingStateFor, type ActionContext, type ActionGroup, type ISODate, type Preset, type RowActions, type Task } from '@app/core';
+import { actionsFor, assigneeOf, dueGroupFor, subtaskCount, waitingStateFor, type ActionContext, type ActionGroup, type ISODate, type Preset, type RowActions, type Task } from '@app/core';
 import { useId, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
@@ -36,6 +36,8 @@ export interface TaskRowProps {
   selected?: boolean;
   /** The drag handle, in the column left of the checkbox. Rows that can't be dragged leave the column empty so titles still line up. */
   handle?: ReactNode;
+  /** Home todos hide tags and show who has the task. */
+  home?: boolean;
 }
 
 function DateMeta({ icon, date, today }: { icon: 'waiting'; date: ISODate; today: ISODate }) {
@@ -83,15 +85,15 @@ function DueButton({ task, group, today, disabled }: { task: Task; group: Action
 }
 
 /** Dates and flag at the end of the row. A task hidden until later shows its hide-until date with an hourglass. */
-function TrailingMeta({ id, task, today, onClick, dueGroup, disabled }: { id: string; task: Task; today: ISODate; onClick: () => void; /** Makes the due date the button that edits it. */ dueGroup?: ActionGroup | null; disabled?: boolean }) {
+function TrailingMeta({ id, task, today, onClick, dueGroup, disabled, home }: { id: string; task: Task; today: ISODate; onClick: () => void; /** Makes the due date the button that edits it. */ dueGroup?: ActionGroup | null; disabled?: boolean; home?: boolean }) {
   const waiting = !task.completedAt && !task.deletedAt && task.status === 'waiting' ? waitingStateFor(task, today) : null;
   const hiddenUntil = waiting === 'later' ? task.hideUntil : null;
   const subtasks = subtaskCount(task.subtasks);
-  const hasTags = (task.tags?.length ?? 0) > 0;
+  const hasTags = !home && (task.tags?.length ?? 0) > 0;
   if (!hiddenUntil && !task.dueDate && !task.flagged && subtasks.total === 0 && !hasTags && !task.repeat) return null;
   return (
     <span id={id} data-slot="trailing-meta" className="flex shrink-0 items-center gap-2" onClick={onClick}>
-      <TagChips tags={task.tags} className="max-md:hidden" />
+      {!home && <TagChips tags={task.tags} className="max-md:hidden" />}
       {subtasks.total > 0 && (
         <span data-slot="subtask-count" role="img" aria-label={`${subtasks.done} of ${subtasks.total} subtasks`} className="inline-flex text-muted-foreground">
           <Icon name="subtasks" className="size-3.5" />
@@ -388,9 +390,13 @@ export function TaskRowContent({
   editableTitle,
   handle,
   context,
+  home,
 }: TaskRowProps & { rowActions: RowActions; hover?: boolean; editableTitle?: boolean }) {
   const actions = useBoardActions();
   const online = useOnline();
+  const household = actions?.household;
+  const assignee = home ? assigneeOf(task, household?.members ?? []) : undefined;
+  const canTake = !!home && !task.assigneeId && !task.completedAt && !task.deletedAt && !!household?.memberId;
   const metaId = useId();
   const done = !!task.completedAt;
   const dropped = useDropped(task.id);
@@ -445,7 +451,26 @@ export function TaskRowContent({
         </button>
       )}
       {hover && <QuickActions task={task} actions={actions} rowActions={rowActions} due={due} dueInRow={dueInRow} disabled={!online} />}
-      <TrailingMeta id={metaId} task={task} today={today} onClick={() => actions?.open(task)} dueGroup={dueInRow ? due : null} disabled={!online} />
+      {home && assignee && (
+        <span data-slot="assignee-name" className="optical-center shrink-0 text-footnote text-muted-foreground">
+          {assignee.displayName}
+        </span>
+      )}
+      {canTake && (
+        <Button
+          size="sm"
+          data-slot="take"
+          disabled={!online}
+          className="pointer-coarse:h-control"
+          onClick={(event) => {
+            event.stopPropagation();
+            void actions?.assign(task, household!.memberId);
+          }}
+        >
+          Take
+        </Button>
+      )}
+      <TrailingMeta id={metaId} task={task} today={today} onClick={() => actions?.open(task)} dueGroup={dueInRow ? due : null} disabled={!online} home={home} />
     </div>
   );
 }

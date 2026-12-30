@@ -12,7 +12,7 @@ function emptyHousehold(): HouseholdViewer {
 }
 
 export function emptySnapshot(): Snapshot {
-  return { tasks: [], positions: new Map(), tags: [], completions: [], activities: [], household: emptyHousehold() };
+  return { tasks: [], positions: new Map(), homePositions: new Map(), tags: [], completions: [], activities: [], household: emptyHousehold() };
 }
 
 let lastLoaded: Snapshot | null = null;
@@ -108,6 +108,7 @@ export function applyWriteDelta(current: Snapshot, before: Snapshot, after: Snap
   return {
     tasks: applyTasks(current.tasks, before.tasks, after.tasks),
     positions: applyPositions(current.positions, before.positions, after.positions),
+    homePositions: applyPositions(current.homePositions ?? new Map(), before.homePositions ?? new Map(), after.homePositions ?? new Map()),
     tags: applyById(current.tags, before.tags, after.tags),
     completions: applyById(current.completions, before.completions, after.completions),
     activities: applyById(current.activities, before.activities, after.activities),
