@@ -66,6 +66,16 @@
   }
 }
 
+/* The phone task sheet keeps a visible top handle for swipe-down close, including full screen. */
+[data-slot='drawer-popup'][data-fill] > [data-slot='drawer-swipe-handle'] {
+  height: 1.25rem;
+}
+[data-slot='drawer-popup'][data-fill] > [data-slot='drawer-swipe-handle']::after {
+  width: 2.25rem;
+  height: 0.3125rem;
+  background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+}
+
 /* A row arriving in its new list grows open, like the fold it leaves from. */
 @keyframes row-grow {
   from {

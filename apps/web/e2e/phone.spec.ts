@@ -73,6 +73,29 @@ test('a task sheet taller than 75% of the screen fills it, and a shorter one sta
   await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(8);
   await expect.poll(async () => (await popup.boundingBox())!.height, { timeout: 15_000 }).toBeGreaterThan(840);
   await expect(popup.getByRole('button', { name: 'Close' })).toBeVisible();
+  await expect(popup.locator('[data-slot=drawer-swipe-handle]')).toBeVisible();
+});
+
+test('a full-screen phone sheet keeps the top handle and closes on swipe down', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const popup = page.locator('[data-slot=drawer-popup]');
+  await row(page, 'Finance quarterly action items').getByText('Finance quarterly action items').tap();
+  await expect(popup).toHaveAttribute('data-fill', 'full');
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(8);
+  const handle = popup.locator('[data-slot=drawer-swipe-handle]');
+  await expect(handle).toBeVisible();
+  const box = (await handle.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(16);
+  const cdp = await page.context().newCDPSession(page);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 16; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 30 }] });
+    await page.waitForTimeout(20);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(popup).toHaveCount(0);
 });
 
 test('the short sheet and the full-screen sheet both rise from the bottom', async ({ page }) => {
