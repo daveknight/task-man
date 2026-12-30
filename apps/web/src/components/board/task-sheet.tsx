@@ -421,6 +421,13 @@ export function TaskSheet({ task, today, open, onOpenChange, hideTags = false }:
     stopWatch.current?.();
     stopWatch.current = null;
     if (!popup || wide || !open) return;
+    const onRiseEnd = (event: AnimationEvent) => {
+      if (event.target === popup && event.animationName === 'task-sheet-rise') popup.dataset.risen = '';
+    };
+    popup.addEventListener('animationend', onRiseEnd);
+    const risenTimer = window.setTimeout(() => {
+      popup.dataset.risen = '';
+    }, 1200);
     let editor: Element | null = null;
     const measure = () => {
       const nextEditor = popup.querySelector('[data-slot=task-editor]') as HTMLElement | null;
@@ -443,6 +450,8 @@ export function TaskSheet({ task, today, open, onOpenChange, hideTags = false }:
     const onViewport = () => measure();
     window.visualViewport?.addEventListener('resize', onViewport);
     stopWatch.current = () => {
+      popup.removeEventListener('animationend', onRiseEnd);
+      window.clearTimeout(risenTimer);
       resize.disconnect();
       mutations.disconnect();
       window.visualViewport?.removeEventListener('resize', onViewport);
@@ -467,7 +476,7 @@ export function TaskSheet({ task, today, open, onOpenChange, hideTags = false }:
       <DrawerContent
         ref={watchPopup}
         data-fill={fill ? 'full' : 'sheet'}
-        className="bg-background data-[fill=full]:h-dvh data-[fill=full]:max-h-dvh data-[fill=full]:rounded-none data-[fill=full]:border-t-0 data-[fill=full]:pt-[env(safe-area-inset-top)]"
+        className="bg-background data-[fill=full]:h-dvh data-[fill=full]:max-h-dvh data-[fill=full]:rounded-none data-[fill=full]:border-t-0 data-[fill=full]:pt-[env(safe-area-inset-top)] data-[fill=full]:[--drawer-content-height:100dvh] data-[fill=full]:[--drawer-content-max-height:100dvh]"
       >
         <DrawerTitle className="sr-only">{task.title}</DrawerTitle>
         <TaskEditor key={task.id} task={task} today={today} sheet hideTags={hideTags} onClose={fill ? () => onOpenChange(false) : undefined} />

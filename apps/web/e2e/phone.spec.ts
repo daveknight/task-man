@@ -8,10 +8,50 @@ test.beforeEach(async ({ page }) => {
   await openBoard(page);
 });
 
-test('tapping a row opens the bottom sheet', async ({ page }) => {
-  await row(page, 'Buy new watch band').getByText('Buy new watch band').tap();
+test('tapping a row highlights it briefly, then opens the bottom sheet', async ({ page }) => {
+  const highlighted = await page.evaluate(async () => {
+    const row = [...document.querySelectorAll('[data-slot=task-row]')].find((el) => el.textContent?.includes('Buy new watch band'));
+    const button = [...(row?.querySelectorAll('button') ?? [])].find((el) => el.textContent?.includes('Buy new watch band'));
+    button?.click();
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    return !!row?.querySelector('[data-slot=tap-highlight][data-active]');
+  });
+  expect(highlighted).toBe(true);
   await expect(page.locator('[data-slot=drawer-content] [data-slot=task-editor]')).toBeVisible();
 });
+
+test('tapping the checkbox completes the task and does not open the sheet', async ({ page }) => {
+  await row(page, 'Buy new watch band').getByRole('checkbox').tap();
+  await expect(page.locator('[data-slot=drawer-content]')).toHaveCount(0);
+  await expect.poll(() => showTask('Buy new watch band').task.completedAt).not.toBeNull();
+});
+
+/** Records the sheet's top edge from the moment it mounts, to show it rises from the bottom. */
+async function sheetRise(page: Page, title: string) {
+  const popup = page.locator('[data-slot=drawer-popup]');
+  await page.evaluate(() => {
+    const samples: number[] = [];
+    (window as unknown as { __sheetYs: number[] }).__sheetYs = samples;
+    const snap = () => {
+      const el = document.querySelector('[data-slot=drawer-popup]');
+      if (el) samples.push(el.getBoundingClientRect().y);
+    };
+    new MutationObserver(snap).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    const tick = () => {
+      snap();
+      if (samples.length < 80) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.evaluate((title) => {
+    const row = [...document.querySelectorAll('[data-slot=task-row]')].find((el) => el.textContent?.includes(title));
+    [...(row?.querySelectorAll('button') ?? [])].find((el) => el.textContent?.includes(title))?.click();
+  }, title);
+  await expect(popup).toBeVisible();
+  await expect.poll(async () => (await popup.boundingBox())?.y ?? 999).toBeLessThan(800);
+  const ys = await page.evaluate(() => (window as unknown as { __sheetYs: number[] }).__sheetYs);
+  return { popup, ys };
+}
 
 test('a task sheet taller than 75% of the screen fills it, and a shorter one stays a sheet', async ({ page }) => {
   expect(sheetFillsScreen(751, 1000)).toBe(true);
@@ -23,16 +63,55 @@ test('a task sheet taller than 75% of the screen fills it, and a shorter one sta
 
   await row(page, 'Fix squeaky closet door').getByText('Fix squeaky closet door').tap();
   await expect(popup).toHaveAttribute('data-fill', 'sheet');
-  await expect.poll(async () => (await popup.boundingBox())!.height).toBeLessThan(852 * 0.75);
+  await expect.poll(async () => (await popup.boundingBox())!.height, { timeout: 15_000 }).toBeLessThan(852 * 0.75);
   await expect(popup.getByRole('button', { name: 'Close' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);
 
   await row(page, 'Finance quarterly action items').getByText('Finance quarterly action items').tap();
   await expect(popup).toHaveAttribute('data-fill', 'full');
-  await expect.poll(async () => (await popup.boundingBox())!.y).toBeLessThan(8);
-  await expect.poll(async () => (await popup.boundingBox())!.height).toBeGreaterThan(840);
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(8);
+  await expect.poll(async () => (await popup.boundingBox())!.height, { timeout: 15_000 }).toBeGreaterThan(840);
   await expect(popup.getByRole('button', { name: 'Close' })).toBeVisible();
+  await expect(popup.locator('[data-slot=drawer-swipe-handle]')).toBeVisible();
+});
+
+test('a full-screen phone sheet keeps the top handle and closes on swipe down', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const popup = page.locator('[data-slot=drawer-popup]');
+  await row(page, 'Finance quarterly action items').getByText('Finance quarterly action items').tap();
+  await expect(popup).toHaveAttribute('data-fill', 'full');
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(8);
+  const handle = popup.locator('[data-slot=drawer-swipe-handle]');
+  await expect(handle).toBeVisible();
+  const box = (await handle.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(16);
+  const cdp = await page.context().newCDPSession(page);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 16; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 30 }] });
+    await page.waitForTimeout(20);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(popup).toHaveCount(0);
+});
+
+test('the short sheet and the full-screen sheet both rise from the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const short = await sheetRise(page, 'Fix squeaky closet door');
+  await expect(short.popup).toHaveAttribute('data-fill', 'sheet');
+  expect(short.ys.length).toBeGreaterThan(2);
+  expect(short.ys[0]!).toBeGreaterThan(short.ys[short.ys.length - 1]! + 40);
+  await page.keyboard.press('Escape');
+  await expect(short.popup).toHaveCount(0);
+
+  const full = await sheetRise(page, 'Finance quarterly action items');
+  await expect(full.popup).toHaveAttribute('data-fill', 'full');
+  expect(full.ys.length).toBeGreaterThan(2);
+  expect(full.ys[0]!).toBeGreaterThan(full.ys[full.ys.length - 1]! + 40);
+  await expect(full.popup.getByRole('button', { name: 'Close' })).toBeVisible();
 });
 
 test('the capture sheet keeps the note below the status bar', async ({ page }) => {
@@ -201,18 +280,19 @@ test('rows leave quick actions to the swipe buttons, so the title has the room',
   }
 });
 
-test('pressing and holding the handle drags, and the overlay settles into the new position', async ({ page }) => {
+test('pressing and holding the row body drags, shows a drop line, and the overlay settles into the new position', async ({ page }) => {
   const title = 'Draft holiday card list';
   const before = await titlesIn(page, 'in_progress');
   expect(before[2]).toBe(title);
+  await expect(page.getByRole('button', { name: /^Reorder/ })).toHaveCount(0);
   await page.waitForFunction(() => document.getAnimations().length === 0);
-  const grip = (await row(page, title).getByRole('button', { name: /^Reorder/ }).boundingBox())!;
+  const source = (await row(page, title).boundingBox())!;
   const first = (await row(page, before[0]!).boundingBox())!;
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-  const x = grip.x + grip.width / 2;
-  const y = grip.y + grip.height / 2;
+  const x = source.x + source.width * 0.55;
+  const y = source.y + source.height / 2;
   await touch('touchStart', x, y);
   await page.waitForTimeout(450);
   for (let i = 1; i <= 12; i++) {
@@ -220,6 +300,8 @@ test('pressing and holding the handle drags, and the overlay settles into the ne
     await page.waitForTimeout(16);
   }
   await page.waitForTimeout(150);
+  await expect(page.locator('[data-slot=drop-line]')).toBeVisible();
+  await expect(page.locator('[data-slot=task-row]', { hasText: title }).last()).toBeVisible();
   const recording = await recordDrop(page, title);
   await touch('touchEnd', x, first.y + 4);
   await expect.poll(() => titlesIn(page, 'in_progress')).toEqual([title, before[0], before[1]]);
@@ -232,21 +314,32 @@ test('pressing and holding the handle drags, and the overlay settles into the ne
   expect(Math.abs(overlay[overlay.length - 1]! - landed)).toBeLessThanOrEqual(4);
 });
 
-test('with no hover the drag handle stays visible, and keeps its column', async ({ page }) => {
-  const grip = row(page, 'Draft holiday card list').getByRole('button', { name: /^Reorder/ });
-  expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
-  expect(await grip.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
-  expect((await grip.boundingBox())!.width).toBeGreaterThan(0);
+test('phone rows have no reorder handle, and titles still line up with section titles', async ({ page }) => {
+  await expect(page.locator('[data-slot=board] [data-slot=drag-handle]')).toHaveCount(0);
+  await expect(page.locator('[data-slot=board] [data-slot=drag-handle-area]')).toHaveCount(0);
+  const taskTitle = (await section(page, 'ready').locator('[data-slot=task-title]').first().boundingBox())!.x;
+  const heading = (await section(page, 'ready').getByText('Ready', { exact: true }).boundingBox())!.x;
+  expect(heading).toBeCloseTo(taskTitle, 0);
 });
 
 test('checking off a task holds it struck through, then folds it away; the check mark fills the circle in Completed', async ({ page }) => {
   const circle = row(page, 'Buy new watch band').getByRole('checkbox');
   const size = (await circle.boundingBox())!.width;
-  await circle.tap();
-  const held = page.locator('[data-ghost=done]', { hasText: 'Buy new watch band' });
-  await expect(held).toHaveCount(1);
-  await expect(held.locator('[data-slot=task-title]')).toHaveCSS('text-decoration-line', 'line-through');
-  await expect(held).toHaveCount(0);
+  // The hold is 500ms, so read the struck-through ghost in the same turn as the click.
+  const held = await page.evaluate(async () => {
+    const row = [...document.querySelectorAll('[data-slot=task-row]')].find((el) => el.textContent?.includes('Buy new watch band'));
+    (row?.querySelector('[aria-label="Complete Buy new watch band"]') as HTMLElement | undefined)?.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const ghost = document.querySelector('[data-ghost=done]');
+    const title = ghost?.querySelector('[data-slot=task-title]');
+    return {
+      present: !!ghost?.textContent?.includes('Buy new watch band'),
+      struck: title ? getComputedStyle(title).textDecorationLine : '',
+    };
+  });
+  expect(held.present).toBe(true);
+  expect(held.struck).toContain('line-through');
+  await expect(page.locator('[data-ghost=done]', { hasText: 'Buy new watch band' })).toHaveCount(0);
   await expect.poll(() => showTask('Buy new watch band').task.completedAt).not.toBeNull();
 
   await page.getByRole('button', { name: 'Menu', exact: true }).tap();
@@ -484,6 +577,7 @@ test('Home todos sits under the status bar, Take is on the row, and Back returns
   await expect(page.getByRole('heading', { name: 'Home todos' })).toBeInViewport();
   await expect(row(page, 'Take out recycling')).toBeVisible();
   await expect(row(page, 'Take out recycling').locator('[data-slot=tag-chip]')).toHaveCount(0);
+  await expect(page.locator('[data-slot=board] [data-slot=drag-handle]')).toHaveCount(0);
   await row(page, 'Take out recycling').getByRole('button', { name: 'Take', exact: true }).tap();
   await expect(row(page, 'Take out recycling').locator('[data-slot=assignee-name]')).toHaveText('Dev User');
   await page.getByRole('button', { name: 'Back' }).tap();

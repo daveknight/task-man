@@ -1,5 +1,5 @@
 import { actionsFor, assigneeOf, dueGroupFor, subtaskCount, waitingStateFor, type ActionContext, type ActionGroup, type ISODate, type Preset, type RowActions, type Task } from '@app/core';
-import { useId, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -16,14 +16,14 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { dayLabel, longDate } from '@/lib/day-label';
-import { useDropped } from '@/lib/transient';
+import { prefersReducedMotion, rowOpenSuppressed, TAP_HIGHLIGHT_MS, useDropped } from '@/lib/transient';
 import { useOnline } from '@/lib/online';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/lib/utils';
 import { useBoardActions, type BoardActions } from './board-actions';
 import { InlineTitle } from './inline-title';
 import { PresetPanel } from './preset-panel';
-import { TWO_PANE_QUERY } from './surface';
+import { PHONE_QUERY, TWO_PANE_QUERY } from './surface';
 import { SwipeableRow } from './swipe-row';
 import { TagChips } from './tag-chip';
 
@@ -400,6 +400,24 @@ export function TaskRowContent({
   const metaId = useId();
   const done = !!task.completedAt;
   const dropped = useDropped(task.id);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const [tapped, setTapped] = useState(false);
+  const tapTimer = useRef<number>(0);
+  useEffect(() => () => window.clearTimeout(tapTimer.current), []);
+  const openTask = () => {
+    if (!actions || rowOpenSuppressed()) return;
+    if (!phone || prefersReducedMotion()) {
+      actions.open(task);
+      return;
+    }
+    setTapped(true);
+    window.clearTimeout(tapTimer.current);
+    tapTimer.current = window.setTimeout(() => {
+      setTapped(false);
+      if (!rowOpenSuppressed()) actions.open(task);
+    }, TAP_HIGHLIGHT_MS);
+  };
+  const stopDrag = phone ? (e: { stopPropagation: () => void }) => e.stopPropagation() : undefined;
   // Every open row ends its quick actions with Due. With a due date set, that button is the date itself, in the row's meta.
   const due = hover ? openDueGroup(task, today, context) : null;
   const dueInRow = !!due && !!task.dueDate;
@@ -408,8 +426,10 @@ export function TaskRowContent({
       data-slot="task-row"
       data-task-id={task.id}
       data-selected={selected || undefined}
+      data-tapped={tapped || undefined}
       className={cn(
         'group/row relative flex min-h-row items-center gap-row-gap bg-card pr-row-x outline-none data-selected:bg-accent group-data-popup-open/ctx:bg-accent',
+        phone && 'pl-row-x select-none [-webkit-touch-callout:none]',
         className,
       )}
       style={style}
@@ -420,22 +440,33 @@ export function TaskRowContent({
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-link/15 opacity-0 transition-opacity duration-700 ease-out data-active:opacity-100 data-active:duration-0 motion-reduce:transition-none"
       />
-      <span data-slot="drag-handle-area" className="flex w-handle shrink-0 items-center justify-center self-stretch">
-        {handle}
-      </span>
-      <Checkbox
-        aria-label={`Complete ${task.title}`}
-        checked={done}
-        disabled={!!task.deletedAt || !online}
-        onCheckedChange={(checked) => (checked ? actions?.complete(task) : actions?.markNotDone(task))}
+      <span
+        data-slot="tap-highlight"
+        data-active={tapped || undefined}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-accent opacity-0 data-active:opacity-100"
       />
+      {!phone && (
+        <span data-slot="drag-handle-area" className="flex w-handle shrink-0 items-center justify-center self-stretch">
+          {handle}
+        </span>
+      )}
+      {/* TouchSensor listens for touchstart, so the checkbox has to stop that as well as pointerdown. */}
+      <span className="flex shrink-0" onPointerDown={stopDrag} onTouchStart={stopDrag}>
+        <Checkbox
+          aria-label={`Complete ${task.title}`}
+          checked={done}
+          disabled={!!task.deletedAt || !online}
+          onCheckedChange={(checked) => (checked ? actions?.complete(task) : actions?.markNotDone(task))}
+        />
+      </span>
       {editableTitle ? (
         <div className="relative flex min-h-row min-w-0 flex-1 items-center">
           <button
             type="button"
             aria-label={task.title}
             aria-describedby={metaId}
-            onClick={() => actions?.open(task)}
+            onClick={openTask}
             className="absolute inset-0 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
           />
           <InlineTitle task={task} className={cn(done && 'text-muted-foreground line-through')} />
@@ -443,7 +474,7 @@ export function TaskRowContent({
       ) : (
         <button
           type="button"
-          onClick={() => actions?.open(task)}
+          onClick={openTask}
           aria-describedby={metaId}
           className="flex min-h-row min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
         >
@@ -462,6 +493,8 @@ export function TaskRowContent({
           data-slot="take"
           disabled={!online}
           className="pointer-coarse:h-control"
+          onPointerDown={stopDrag}
+          onTouchStart={stopDrag}
           onClick={(event) => {
             event.stopPropagation();
             void actions?.assign(task, household!.memberId);
@@ -470,7 +503,7 @@ export function TaskRowContent({
           Take
         </Button>
       )}
-      <TrailingMeta id={metaId} task={task} today={today} onClick={() => actions?.open(task)} dueGroup={dueInRow ? due : null} disabled={!online} home={home} />
+      <TrailingMeta id={metaId} task={task} today={today} onClick={openTask} dueGroup={dueInRow ? due : null} disabled={!online} home={home} />
     </div>
   );
 }

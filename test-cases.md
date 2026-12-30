@@ -29,7 +29,7 @@ Some listed states are more than one frame, because one screen cannot show both 
 - Phone swipe: a Ready row, and a Waiting row.
 - Detail pane dates: “Today, Nov 18” on Call the dentist, and “Tomorrow, Nov 19” on Return library books.
 - Handle grip: hidden at rest, shown on the hovered row, and shown with keyboard focus.
-- Drag grip: the quiet color on a hovered row, and medium grey when the handle itself is hovered, on desktop. On phone the grip column is always visible (`hover: none`), so the phone frames show that column rather than a pointer hover.
+- Drag grip: the quiet color on a hovered row, and medium grey when the handle itself is hovered, on desktop. Phone rows have no handle; press and hold on the row body reorders.
 - A refused tag name: a comma, and a name over 30 characters.
 - Rename: the field, and the duplicate-name reason.
 - Task detail: an Open task, a Waiting task, and an In Progress task.
@@ -78,7 +78,7 @@ From the list polish PR. All desktop 1440 unless noted.
 - [x] Inline title edit with the pane following the typed text
 - [x] Handle grip hidden at rest and shown on the hovered row only; shown with keyboard focus – desktop 1440
 - [ ] Dragged overlay settling into its new position – desktop 1440 — skipped 2026-11-25: mid-animation only. Dave asked for settled screens.
-- [x] Phone board with handle column – phone
+- [x] Phone board with no reorder handle – phone
 - [ ] Task just checked off: struck-through title held in its list (Ready), Completed open below – desktop 1440 — skipped 2026-11-25: mid-animation only. Dave asked for settled screens.
 - [ ] Same task folding away while it grows into the top of Completed – desktop 1440 — skipped 2026-11-25: mid-animation only. Dave asked for settled screens.
 - [ ] Un-completing from Completed: title held without its strikethrough, then growing back into Ready – desktop 1440 — skipped 2026-11-25: mid-animation only. Dave asked for settled screens.
@@ -87,7 +87,7 @@ From the list polish PR. All desktop 1440 unless noted.
 - [ ] Task checked off on phone: struck-through title held in Ready – phone (#40) — skipped 2026-11-25: mid-animation only. Dave asked for settled screens.
 - [ ] Last task in a section checked off: the section folds away with it (In Progress) (#40) — skipped 2026-11-25: mid-animation only. Dave asked for settled screens.
 - [x] Drag handle with keyboard focus on the first row of a section: the ring fully inside the rounded corner – light and dark
-- [x] Drag grip at rest on a hovered row: the quiet checkbox-ring color, turning medium grey when the handle itself is hovered – light, dark and phone (#40)
+- [x] Drag grip at rest on a hovered row: the quiet checkbox-ring color, turning medium grey when the handle itself is hovered – light and dark
 
 ## Light and dark
 

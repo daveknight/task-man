@@ -158,6 +158,14 @@ export function SwipeableRow({ rowActions, ...props }: TaskRowProps & { rowActio
     start.current = { x: e.clientX, y: e.clientY, base: offset };
   };
   const onPointerMove = (e: ReactPointerEvent) => {
+    if (document.body.dataset.rowDragging) {
+      start.current = null;
+      if (dragging) {
+        setDragging(false);
+        setOffset(open === 'left' ? -width('left') : open === 'right' ? width('right') : 0);
+      }
+      return;
+    }
     const s = start.current;
     if (!s) return;
     const dx = e.clientX - s.x;

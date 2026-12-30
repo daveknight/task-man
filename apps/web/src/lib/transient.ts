@@ -144,3 +144,17 @@ export function flashDropped(id: string) {
 export function useDropped(id: string): boolean {
   return useSyncExternalStore(dropped.subscribe, () => dropped.get() === id);
 }
+
+/** After a press-and-hold drag, the following tap must not open the sheet. */
+let suppressOpenUntil = 0;
+
+export function suppressRowOpen(ms = 400) {
+  suppressOpenUntil = Date.now() + ms;
+}
+
+export function rowOpenSuppressed() {
+  return Date.now() < suppressOpenUntil;
+}
+
+/** How long a tapped phone row stays highlighted before the sheet opens. */
+export const TAP_HIGHLIGHT_MS = 160;

@@ -43,8 +43,8 @@ function LogRow({ entry, task, today }: { entry: CompletedLogEntry; task: Task |
   const due = entry.source === 'occurrence' ? entry.occurrenceDue : (task?.dueDate ?? null);
   const passed = entry.finish === 'passed';
   return (
-    <div role="listitem" data-slot="log-row" data-source={entry.source} data-finish={entry.finish} data-task-id={entry.taskId} data-occurrence-due={entry.occurrenceDue ?? undefined} className="flex min-h-row items-center gap-row-gap bg-card pr-row-x">
-      <span data-slot="drag-handle-area" className="flex w-handle shrink-0 self-stretch" />
+    <div role="listitem" data-slot="log-row" data-source={entry.source} data-finish={entry.finish} data-task-id={entry.taskId} data-occurrence-due={entry.occurrenceDue ?? undefined} className="flex min-h-row items-center gap-row-gap bg-card pr-row-x phone:pl-row-x">
+      <span data-slot="drag-handle-area" className="flex w-handle shrink-0 self-stretch phone:hidden" />
       {passed ? <LogPassed /> : <LogCheck />}
       <span className="sr-only">
         {passed ? 'Expired' : 'Completed'} {entry.title}
