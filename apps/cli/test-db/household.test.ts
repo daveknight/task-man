@@ -6,8 +6,8 @@ import { writeAssignee } from '@app/data';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exportAll } from '../src/backup.ts';
-import { loadBoard, reset, seed } from '../src/commands.ts';
-import { connection, DEFAULT_SEED_FILE, DEV_USER } from '../src/config.ts';
+import { loadBoard, reset } from '../src/commands.ts';
+import { connection, DEV_USER } from '../src/config.ts';
 import { adminClient, devUserId } from '../src/db.ts';
 
 const SPOUSE = { email: 'spouse@example.com', password: 'spouse-password' };
@@ -175,12 +175,8 @@ describe('CLI reset', () => {
     const shared = await spouse.from('tasks').insert({ title: 'Spouse shared', household_id: householdId }).select().single();
     const personal = await spouse.from('tasks').insert({ title: 'Spouse private' }).select().single();
     created.push(shared.data!.id, personal.data!.id);
-    try {
-      await reset(admin, devId);
-      expect((await admin.from('tasks').select('id').eq('id', shared.data!.id)).data).toEqual([]);
-      expect((await admin.from('tasks').select('title').eq('id', personal.data!.id).single()).data!.title).toBe('Spouse private');
-    } finally {
-      await seed(admin, devId, { file: DEFAULT_SEED_FILE, today: '2026-11-18', reset: false });
-    }
+    await reset(admin, devId);
+    expect((await admin.from('tasks').select('id').eq('id', shared.data!.id)).data).toEqual([]);
+    expect((await admin.from('tasks').select('title').eq('id', personal.data!.id).single()).data!.title).toBe('Spouse private');
   });
 });
