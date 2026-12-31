@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides whether the two local-Supabase jobs are needed. Only pull requests that touch nothing but
+  # Decides whether the local-Supabase jobs are needed. Only pull requests that touch nothing but
   # docs, Cursor skills or the keep-alive workflow skip them. A skipped job still reports as passing
   # for branch protection. If this job itself fails, the heavy jobs run anyway.
   changes:
@@ -92,14 +92,14 @@ jobs:
             npm run check:hosted
           fi
 
-  # The e2e suite reseeds one database before every test, so its tests can't share a stack. Light and
-  # phone run here with the migration and database checks; dark runs in parallel in its own job.
+  # Database checks only. Playwright starts in the jobs below, each on its own local Supabase,
+  # because the e2e suite reseeds one database before every test.
   database:
     name: Migrations, RLS and seed checks (local Supabase)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.heavy != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/local-supabase
@@ -111,36 +111,73 @@ jobs:
         run: npm run test:db
       - name: Seed expectations through the CLI (Wednesday and Saturday)
         run: npm run check:seed -- 2026-11-18 2026-11-21
-      - name: "Web app end to end: the board against local Supabase, light and phone"
-        run: npm run e2e -w @app/web -- --project=desktop-light --project=phone
-      - name: Upload the Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: apps/web/playwright-report
-          retention-days: 7
       - name: Board output at the pinned Wednesday
         if: always()
         run: |
           npm run -s cli -- seed --reset --today 2026-11-18
           npm run -s cli -- board --today 2026-11-18 --completed --trash
 
-  e2e-dark:
-    name: Web end to end, dark theme (local Supabase)
+  e2e-light:
+    name: Web end to end, light ${{ matrix.shard }}/2 (local Supabase)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.heavy != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/local-supabase
-      - name: "Web app end to end: the board against local Supabase, dark"
-        run: npm run e2e -w @app/web -- --project=desktop-dark
+      - name: "Web app end to end: the board against local Supabase, light shard ${{ matrix.shard }}/2"
+        run: npm run e2e -w @app/web -- --project=desktop-light --shard=${{ matrix.shard }}/2
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-dark
+          name: playwright-report-light-${{ matrix.shard }}
+          path: apps/web/playwright-report
+          retention-days: 7
+
+  e2e-dark:
+    name: Web end to end, dark ${{ matrix.shard }}/2 (local Supabase)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/local-supabase
+      - name: "Web app end to end: the board against local Supabase, dark shard ${{ matrix.shard }}/2"
+        run: npm run e2e -w @app/web -- --project=desktop-dark --shard=${{ matrix.shard }}/2
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-dark-${{ matrix.shard }}
+          path: apps/web/playwright-report
+          retention-days: 7
+
+  e2e-phone:
+    name: Web end to end, phone (local Supabase)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/local-supabase
+      - name: "Web app end to end: the board against local Supabase, phone"
+        run: npm run e2e -w @app/web -- --project=phone
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-phone
           path: apps/web/playwright-report
           retention-days: 7
