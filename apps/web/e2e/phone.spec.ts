@@ -295,15 +295,19 @@ test('pressing and holding the row body drags, shows a drop line, and the overla
   const y = source.y + source.height / 2;
   await touch('touchStart', x, y);
   await page.waitForTimeout(450);
+  const lifted = (await page.locator('[data-slot=drag-overlay]').boundingBox())!;
+  expect(lifted.y - source.y).toBeGreaterThan(source.height * 0.2);
+  expect(lifted.y - source.y).toBeLessThan(source.height * 0.4);
+  await expect(page.locator('[data-slot=drop-line]')).toBeVisible();
+  const liftLine = (await page.locator('[data-slot=drop-line]').boundingBox())!;
+  expect(Math.abs(liftLine.y - source.y)).toBeLessThanOrEqual(2);
+  expect(liftLine.y + liftLine.height).toBeLessThanOrEqual(lifted.y + 2);
   for (let i = 1; i <= 12; i++) {
     await touch('touchMove', x, y + ((first.y + 4 - y) * i) / 12);
     await page.waitForTimeout(16);
   }
   await page.waitForTimeout(150);
   await expect(page.locator('[data-slot=drop-line]')).toBeVisible();
-  const lineBox = (await page.locator('[data-slot=drop-line]').boundingBox())!;
-  const overlayBox = (await page.locator('[data-slot=drag-overlay]').boundingBox())!;
-  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(overlayBox.y + 2);
   await expect(page.locator('[data-slot=task-row]', { hasText: title }).last()).toBeVisible();
   const recording = await recordDrop(page, title);
   await touch('touchEnd', x, first.y + 4);
@@ -339,9 +343,17 @@ test('the phone drop line can sit at the bottom of the list', async ({ page }) =
   await expect(line).toBeVisible();
   await expect(line).toHaveAttribute('data-edge', 'after');
   const lineBox = (await line.boundingBox())!;
-  const overlayBox = (await page.locator('[data-slot=drag-overlay]').boundingBox())!;
-  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(overlayBox.y + 2);
   expect(lineBox.y).toBeGreaterThan(last.y);
+  const covered = await line.evaluate((el) => {
+    const prev = (el as HTMLElement).style.pointerEvents;
+    (el as HTMLElement).style.pointerEvents = 'auto';
+    const box = el.getBoundingClientRect();
+    const y = box.y + box.height / 2;
+    const hit = [box.x + 4, box.x + box.width / 2, box.right - 4].some((x) => document.elementFromPoint(x, y) !== el);
+    (el as HTMLElement).style.pointerEvents = prev;
+    return hit;
+  });
+  expect(covered).toBe(false);
   await touch('touchEnd', x, bottom);
   await expect.poll(() => titlesIn(page, 'in_progress')).toEqual([...before.slice(1), title]);
 });
