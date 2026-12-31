@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { sheetFillsScreen } from '../src/components/board/task-sheet-frame';
+import { SHEET_FULL_TOP_INSET_PX, sheetFillsScreen } from '../src/components/board/task-sheet-frame';
 import { dictationProbe, installDictation, speak } from './dictation-fake';
 import { cli, cliJson, findTask, openBoard, recordDrop, reseed, row, section, showTask, tagNames, titlesIn, TODAY } from './helpers';
 
@@ -70,8 +70,10 @@ test('a task sheet taller than 75% of the screen fills it, and a shorter one sta
 
   await row(page, 'Finance quarterly action items').getByText('Finance quarterly action items').tap();
   await expect(popup).toHaveAttribute('data-fill', 'full');
-  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(8);
-  await expect.poll(async () => (await popup.boundingBox())!.height, { timeout: 15_000 }).toBeGreaterThan(840);
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeGreaterThan(SHEET_FULL_TOP_INSET_PX - 4);
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(SHEET_FULL_TOP_INSET_PX + 4);
+  await expect.poll(async () => (await popup.boundingBox())!.height, { timeout: 15_000 }).toBeGreaterThan(852 - SHEET_FULL_TOP_INSET_PX - 8);
+  await expect.poll(async () => (await popup.boundingBox())!.height, { timeout: 15_000 }).toBeLessThan(852 - SHEET_FULL_TOP_INSET_PX + 8);
   await expect(popup.getByRole('button', { name: 'Close' })).toBeVisible();
   await expect(popup.locator('[data-slot=drawer-swipe-handle]')).toBeVisible();
 });
@@ -81,7 +83,8 @@ test('a full-screen phone sheet keeps the top handle and closes on swipe down', 
   const popup = page.locator('[data-slot=drawer-popup]');
   await row(page, 'Finance quarterly action items').getByText('Finance quarterly action items').tap();
   await expect(popup).toHaveAttribute('data-fill', 'full');
-  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(8);
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeGreaterThan(SHEET_FULL_TOP_INSET_PX - 4);
+  await expect.poll(async () => (await popup.boundingBox())!.y, { timeout: 15_000 }).toBeLessThan(SHEET_FULL_TOP_INSET_PX + 4);
   const handle = popup.locator('[data-slot=drawer-swipe-handle]');
   await expect(handle).toBeVisible();
   const box = (await handle.boundingBox())!;

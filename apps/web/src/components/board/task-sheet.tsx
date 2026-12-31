@@ -409,7 +409,7 @@ export function TaskPane({ task, today, onClose, hideTags = false }: { task: Tas
 /**
  * The task sheet when there's no room for the second pane: a side sheet over the board on
  * mid-width windows, and a bottom sheet on phones. A phone sheet whose content is taller
- * than 75% of the screen fills it instead.
+ * than 75% of the screen fills it instead, stopping 20px short of the top.
  */
 export function TaskSheet({ task, today, open, onOpenChange, hideTags = false }: { task: Task | null; today: ISODate; open: boolean; onOpenChange: (open: boolean) => void; hideTags?: boolean }) {
   const wide = useMediaQuery(WIDE_QUERY);
@@ -476,7 +476,7 @@ export function TaskSheet({ task, today, open, onOpenChange, hideTags = false }:
       <DrawerContent
         ref={watchPopup}
         data-fill={fill ? 'full' : 'sheet'}
-        className="bg-background data-[fill=full]:h-dvh data-[fill=full]:max-h-dvh data-[fill=full]:rounded-none data-[fill=full]:border-t-0 data-[fill=full]:pt-[env(safe-area-inset-top)] data-[fill=full]:[--drawer-content-height:100dvh] data-[fill=full]:[--drawer-content-max-height:100dvh]"
+        className="bg-background data-[fill=full]:h-[calc(100dvh-20px)] data-[fill=full]:max-h-[calc(100dvh-20px)] data-[fill=full]:rounded-none data-[fill=full]:border-t-0 data-[fill=full]:pt-[env(safe-area-inset-top)] data-[fill=full]:[--drawer-content-height:calc(100dvh-20px)] data-[fill=full]:[--drawer-content-max-height:calc(100dvh-20px)]"
       >
         <DrawerTitle className="sr-only">{task.title}</DrawerTitle>
         <TaskEditor key={task.id} task={task} today={today} sheet hideTags={hideTags} onClose={fill ? () => onOpenChange(false) : undefined} />
