@@ -84,7 +84,7 @@ tags rename <tag> <new name> / tags delete <tag>
 | `npm run check:seed -- 2026-11-18 2026-11-21` | yes | seeds through the real CLI and compares `board --json` with every `expect` in `seed/tasks.json` |
 | `npm run e2e -w @app/web` | yes | Playwright against the dev server at the pinned Wednesday: the board matches `board --json`, and the main actions (complete and undo, presets, subtasks, tags, repeating complete/skip/undo, Waiting picker, drag-and-drop, quick add, sheet edits, search, Recently deleted, the completed log) in light, dark and on an iPhone-sized touch screen. Uses the installed Google Chrome |
 
-CI (`.github/workflows/ci.yml`) runs all of these, and also builds the MCP server. The end-to-end suite is split across two jobs so they run in parallel (light and phone with the database checks, dark in its own job), and pull requests that change only docs, `.cursor/` or the keep-alive workflow skip the two local-Supabase jobs, which then report as skipped (passing). Core tests and Hosted safety always run.
+CI (`.github/workflows/ci.yml`) runs all of these, and also builds the MCP server. Database checks (migrations, lint, RLS and seed) run in their own job. The end-to-end suite starts in parallel with those checks: desktop light and desktop dark each split across two shards, and phone runs in its own job. Each Playwright job starts its own local Supabase. Pull requests that change only docs, `.cursor/` or the keep-alive workflow skip the local-Supabase jobs, which then report as skipped (passing). Core tests and Hosted safety always run.
 
 ## Design
 
