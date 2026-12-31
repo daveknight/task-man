@@ -62,7 +62,8 @@ function phoneDropEdge(
   const listLength = from === -1 ? taskIds.length : taskIds.length - 1;
   const dest = overId === `section:${sectionId}` ? listLength : overIndex === -1 ? null : overIndex;
   if (dest === null) return null;
-  if (from !== -1 && dest === from) return null;
+  // On lift, and whenever the drop would leave the row where it is, the line stays where the row used to be.
+  if (from !== -1 && dest === from) return taskId === activeId ? 'before' : null;
   const lastId = taskIds[taskIds.length - 1];
   if (from === -1) {
     if (overId === `section:${sectionId}`) return taskId === lastId ? 'after' : null;
@@ -232,7 +233,7 @@ function DropLine({ taskId }: { taskId: string }) {
       data-slot="drop-line"
       data-edge={edge}
       aria-hidden
-      className={cn('pointer-events-none absolute inset-x-3 z-30 h-0.5 rounded-full bg-link', edge === 'before' ? 'top-0' : 'bottom-0')}
+      className={cn('pointer-events-none absolute inset-x-3 z-[1000] h-0.5 rounded-full bg-link', edge === 'before' ? 'top-0' : 'bottom-0')}
     />
   );
 }
@@ -520,11 +521,11 @@ export function BoardView({ board, positions, ...props }: BoardViewProps) {
           suppressRowOpen();
           document.body.dataset.rowDragging = 'true';
           const task = all.find((t) => t.id === a.id) ?? null;
-          // Drop the floating row below the finger so the insertion line stays visible above it,
-          // including when the line sits on the bottom edge of the hovered row.
+          // Nudge the floating row down about 30% of its height so the line stays visible where the row used to be.
           const source = task ? document.querySelector(`[data-slot=task-row][data-task-id="${task.id}"]`) : undefined;
-          overlayShift.current = phone ? (source?.getBoundingClientRect().height ?? 48) + 24 : 0;
+          overlayShift.current = phone ? (source?.getBoundingClientRect().height ?? 48) * 0.3 : 0;
           setActive(task);
+          setOverId(String(a.id));
         }}
         onDragOver={({ over }) => setOverId(over ? String(over.id) : null)}
         onDragCancel={() => {
