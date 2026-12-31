@@ -344,6 +344,16 @@ test('the phone drop line can sit at the bottom of the list', async ({ page }) =
   await expect(line).toHaveAttribute('data-edge', 'after');
   const lineBox = (await line.boundingBox())!;
   expect(lineBox.y).toBeGreaterThan(last.y);
+  const covered = await line.evaluate((el) => {
+    const prev = (el as HTMLElement).style.pointerEvents;
+    (el as HTMLElement).style.pointerEvents = 'auto';
+    const box = el.getBoundingClientRect();
+    const y = box.y + box.height / 2;
+    const hit = [box.x + 4, box.x + box.width / 2, box.right - 4].some((x) => document.elementFromPoint(x, y) !== el);
+    (el as HTMLElement).style.pointerEvents = prev;
+    return hit;
+  });
+  expect(covered).toBe(false);
   await touch('touchEnd', x, bottom);
   await expect.poll(() => titlesIn(page, 'in_progress')).toEqual([...before.slice(1), title]);
 });

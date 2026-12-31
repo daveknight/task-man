@@ -31,7 +31,8 @@ import {
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '@/components/icon';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { usePersistedBoolean } from '@/lib/persisted';
@@ -227,14 +228,54 @@ function DropLine({ taskId }: { taskId: string }) {
   const { phone, activeId, overId } = useContext(PhoneDragContext);
   const { sectionId, taskIds } = useContext(SectionTasksContext);
   const edge = phone ? phoneDropEdge(taskIds, activeId, overId, sectionId, taskId) : null;
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null);
+  // The floating row is portaled above the list, so the line has to leave the list too or the row covers it.
+  useLayoutEffect(() => {
+    if (!edge) {
+      setBox(null);
+      return;
+    }
+    const update = () => {
+      const row = anchor.current?.parentElement;
+      if (!row) return;
+      const rect = row.getBoundingClientRect();
+      const next = {
+        top: edge === 'before' ? rect.top : rect.bottom - 2,
+        left: rect.left + 12,
+        width: Math.max(0, rect.width - 24),
+      };
+      setBox((prev) => (prev && prev.top === next.top && prev.left === next.left && prev.width === next.width ? prev : next));
+    };
+    update();
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    let frame = requestAnimationFrame(function tick() {
+      update();
+      frame = requestAnimationFrame(tick);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [edge, taskId]);
   if (!edge) return null;
   return (
-    <div
-      data-slot="drop-line"
-      data-edge={edge}
-      aria-hidden
-      className={cn('pointer-events-none absolute inset-x-3 z-[1000] h-0.5 rounded-full bg-link', edge === 'before' ? 'top-0' : 'bottom-0')}
-    />
+    <>
+      <span ref={anchor} hidden />
+      {box &&
+        createPortal(
+          <div
+            data-slot="drop-line"
+            data-edge={edge}
+            aria-hidden
+            className="pointer-events-none fixed z-[1000] h-0.5 rounded-full bg-link"
+            style={{ top: box.top, left: box.left, width: box.width }}
+          />,
+          document.body,
+        )}
+    </>
   );
 }
 
