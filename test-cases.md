@@ -249,10 +249,17 @@ From household planner phase 1. The Household tag shares a task. Unclaimed share
 
 From household planner phase 3. Open **Home todos** in the board menu, or go to `/home`. The list is every task with the Household tag. Rows show no tags. An unclaimed row has **Take**. Taking it keeps it here, shows who has it, and puts it on that person's board. Assigning another member does the same for them. Kids can be named without a login. An unclaimed repeating household task uses Expires after due date; the completed log labels a pass **Expired**.
 
+From household planner phase 4. Home todos is one scrolling list grouped by day, on phone and desktop. It starts on this week. Next week moves one week ahead, up to 8 weeks; weeks before this week are not offered. Real household tasks sit on their due day. A few mock chores fill the week; they are sample data only, with no complete, edit, or sheet. Tapping a real task opens its existing task sheet. Tapping a mock chore does nothing. Undated household tasks stay under **No due date** on this week. Open tasks due before this Monday sit under **Overdue** on this week.
+
 - [ ] Home todos: unclaimed task with Take, no tag chips – desktop 1440, light and dark
 - [ ] After Take: the row stays, shows the signed-in name, and the task is on the personal board – desktop 1440
 - [ ] Assigned to a kid: the row shows the kid's name and stays off every personal board – desktop 1440
-- [ ] Empty: “No home todos yet.” – desktop 1440
+- [ ] Home todos this week: days grouped, a real task on its due day, mock chores filling the week – desktop 1440, light and dark
+- [ ] Home todos this week: same grouped list – phone
+- [ ] Next week: the title reads Next week, and Previous week is offered – desktop 1440, phone
+- [ ] Eight weeks ahead: Next week is disabled – desktop 1440
+- [ ] Tapping a real task on the week opens the existing task sheet – desktop 1440, phone
+- [ ] Tapping a mock chore does nothing: no sheet, no checkbox, no Take – desktop 1440, phone
 - [ ] Phone: Home todos under the status bar, Take on the row, Back returns to the board – phone
 
 ## Search

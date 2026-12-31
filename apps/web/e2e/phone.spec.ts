@@ -622,12 +622,34 @@ test('Home todos sits under the status bar, Take is on the row, and Back returns
   await page.getByRole('menuitem', { name: 'Home todos', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Home todos' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Home todos' })).toBeInViewport();
+  await expect(page.locator('[data-slot=home-week]')).toBeVisible();
+  await expect(page.locator('[data-slot=home-week-title]')).toHaveText('This week');
   await expect(row(page, 'Take out recycling')).toBeVisible();
   await expect(row(page, 'Take out recycling').locator('[data-slot=tag-chip]')).toHaveCount(0);
-  await expect(page.locator('[data-slot=board] [data-slot=drag-handle]')).toHaveCount(0);
+  await expect(page.locator('[data-slot=home-week] [data-slot=drag-handle]')).toHaveCount(0);
   await row(page, 'Take out recycling').getByRole('button', { name: 'Take', exact: true }).tap();
   await expect(row(page, 'Take out recycling').locator('[data-slot=assignee-name]')).toHaveText('Dev User');
   await page.getByRole('button', { name: 'Back' }).tap();
   await expect(page.getByRole('heading', { name: 'TaskMan' })).toBeVisible();
   await expect(row(page, 'Take out recycling')).toBeVisible();
+});
+
+test('Home todos week advances on phone, a real task opens the sheet, and a mock chore does not', async ({ page }) => {
+  cli('add', 'Call plumber', '--tags', 'Household', '--due', TODAY);
+  await page.reload();
+  await page.getByRole('button', { name: 'Menu', exact: true }).tap();
+  await page.getByRole('menuitem', { name: 'Home todos', exact: true }).tap();
+  await expect(page.locator('[data-slot=home-week-title]')).toHaveText('This week');
+  await expect(page.locator('[data-home-day="2026-11-18"]')).toContainText('Call plumber');
+  await expect(page.locator('[data-slot=chore-row]', { hasText: 'Sweep the kitchen' })).toBeVisible();
+
+  await page.locator('[data-slot=chore-row]', { hasText: 'Sweep the kitchen' }).tap();
+  await expect(page.locator('[data-slot=drawer-content] [data-slot=task-editor]')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Next week' }).tap();
+  await expect(page.locator('[data-slot=home-week-title]')).toHaveText('Next week');
+
+  await page.getByRole('button', { name: 'Previous week' }).tap();
+  await row(page, 'Call plumber').getByRole('button', { name: 'Call plumber', exact: true }).tap();
+  await expect(page.locator('[data-slot=drawer-content] [data-slot=task-editor]')).toBeVisible();
 });
