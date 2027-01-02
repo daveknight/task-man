@@ -10,7 +10,6 @@ import { useId, useMemo } from 'react';
 import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 import { paneDate, shortDate } from '@/lib/day-label';
-import { mockChoresForWeek, type MockChore } from '@/lib/mock-chores';
 import { RowList } from './board-view';
 import { TaskRow } from './task-row';
 
@@ -29,57 +28,31 @@ function DayHeading({ id, label }: { id: string; label: string }) {
   );
 }
 
-/** A sample chore. It is not a task: tapping it does nothing, and it has no complete, edit, or sheet. */
-function ChoreRow({ chore }: { chore: MockChore }) {
-  return (
-    <div
-      data-slot="chore-row"
-      data-chore-id={chore.id}
-      className="flex min-h-row items-center gap-row-gap bg-card pr-row-x phone:pl-row-x"
-    >
-      <span data-slot="drag-handle-area" className="flex w-handle shrink-0 self-stretch phone:hidden" />
-      <span className="flex size-checkbox shrink-0" aria-hidden />
-      <span data-slot="chore-title" className="optical-center min-w-0 flex-1 truncate text-body text-muted-foreground">
-        {chore.title}
-      </span>
-    </div>
-  );
-}
-
 function TaskGroup({
   label,
   date,
   tasks,
-  chores,
   today,
   selectedId,
 }: {
   label: string;
   date?: ISODate;
   tasks: readonly Task[];
-  chores?: readonly MockChore[];
   today: ISODate;
   selectedId?: string | null;
 }) {
   const labelId = useId();
-  const items = [...tasks.map((task) => ({ kind: 'task' as const, task })), ...(chores ?? []).map((chore) => ({ kind: 'chore' as const, chore }))];
-  if (items.length === 0 && !date) return null;
+  if (tasks.length === 0 && !date) return null;
   return (
     <div data-home-day={date} data-home-group={date ? undefined : label}>
       <DayHeading id={labelId} label={label} />
-      {items.length > 0 && (
+      {tasks.length > 0 && (
         <RowList role="list" aria-labelledby={labelId} className="max-sm:rounded-none">
-          {items.map((item) =>
-            item.kind === 'task' ? (
-              <div key={item.task.id} role="listitem">
-                <TaskRow task={item.task} today={today} selected={item.task.id === selectedId} home />
-              </div>
-            ) : (
-              <div key={item.chore.id} role="listitem">
-                <ChoreRow chore={item.chore} />
-              </div>
-            ),
-          )}
+          {tasks.map((task) => (
+            <div key={task.id} role="listitem">
+              <TaskRow task={task} today={today} selected={task.id === selectedId} home />
+            </div>
+          ))}
         </RowList>
       )}
     </div>
@@ -103,8 +76,6 @@ export function HomeWeekView({
 }) {
   const weekOffset = clampHomeWeekOffset(offset);
   const week = useMemo(() => buildHomeWeek(tasks, today, weekOffset, { showCompleted }), [tasks, today, weekOffset, showCompleted]);
-  const chores = useMemo(() => mockChoresForWeek(week.start), [week.start]);
-  const choresOn = (date: ISODate) => chores.filter((chore) => chore.date === date);
   const title = weekTitle(week, today);
 
   return (
@@ -146,7 +117,6 @@ export function HomeWeekView({
           label={paneDate(day.date, today)}
           date={day.date}
           tasks={day.tasks}
-          chores={choresOn(day.date)}
           today={today}
           selectedId={selectedId}
         />
