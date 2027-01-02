@@ -1,4 +1,4 @@
-import { APP_NAME, buildBoard, buildCompletedLog, onCompletedLog, onHomeTodos, onPersonalBoard, onPersonalTrash, type Task } from '@app/core';
+import { APP_NAME, buildBoard, buildCompletedLog, clampHomeWeekOffset, onCompletedLog, onHomeTodos, onPersonalBoard, onPersonalTrash, type Task } from '@app/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './auth/auth-gate.tsx';
 import { OverlayHistoryProvider } from './lib/use-overlay-history.tsx';
@@ -9,6 +9,7 @@ import { TWO_PANE_QUERY } from './components/board/surface.tsx';
 import { TaskPane, TaskSheet } from './components/board/task-sheet.tsx';
 import { CaptureSheet } from './components/board/capture-sheet.tsx';
 import { CompletedLogView } from './components/board/completed-log.tsx';
+import { HomeWeekView } from './components/board/home-week.tsx';
 import { SettingsDialog } from './components/board/settings-dialog.tsx';
 import { AddTaskFab, FAB_CLEARANCE, Toolbar } from './components/board/toolbar.tsx';
 import { Icon } from './components/icon.tsx';
@@ -76,6 +77,11 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
   const [showCompleted, setShowCompleted] = usePersistedBoolean('board:showCompleted', false);
   const [adding, setAdding] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [homeWeekOffset, setHomeWeekOffset] = useState(0);
+
+  useEffect(() => {
+    if (!showingHome) setHomeWeekOffset(0);
+  }, [showingHome]);
 
   useEffect(() => {
     if (!online) setCapturing(false);
@@ -219,12 +225,22 @@ function AppScreen({ overlay }: { overlay: { taskId: string | null; log: boolean
               </p>
             )}
             {view === 'log' && log && log.weeks.length > 0 && <CompletedLogView log={log} today={today} tasks={data?.tasks ?? []} />}
-            {view !== 'log' && empty && (
+            {view !== 'log' && view !== 'home' && empty && (
               <p className="px-row-x py-8 text-center text-muted-foreground" data-slot="empty">
-                {view === 'trash' ? 'Recently deleted is empty' : view === 'home' ? 'No home todos yet.' : 'No tasks yet.'}
+                {view === 'trash' ? 'Recently deleted is empty' : 'No tasks yet.'}
               </p>
             )}
-            {view !== 'log' && shown && data && positions && <BoardView board={shown} today={today} positions={online ? positions : undefined} selectedId={twoPane || selected ? taskId : null} actionContext={(task) => ({ recurring: task.repeat != null })} home={view === 'home'} />}
+            {view === 'home' && data && (
+              <HomeWeekView
+                tasks={boardTasks}
+                today={today}
+                offset={homeWeekOffset}
+                onOffsetChange={(next) => setHomeWeekOffset(clampHomeWeekOffset(next))}
+                selectedId={twoPane || selected ? taskId : null}
+                showCompleted={showCompleted}
+              />
+            )}
+            {view !== 'log' && view !== 'home' && shown && data && positions && <BoardView board={shown} today={today} positions={online ? positions : undefined} selectedId={twoPane || selected ? taskId : null} actionContext={(task) => ({ recurring: task.repeat != null })} />}
           </div>
         </main>
         {/* The pane's room is always reserved, so the list stays put when a task is selected. */}
