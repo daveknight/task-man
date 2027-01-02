@@ -95,9 +95,8 @@ test('cli home lists the same household tasks', async () => {
 });
 
 const week = (page: Page) => page.locator('[data-slot=home-week]');
-const chore = (page: Page, title: string) => page.locator('[data-slot=chore-row]', { hasText: title }).first();
 
-test('Home todos shows this week grouped by day, with real tasks and mock chores', async ({ page }) => {
+test('Home todos shows this week grouped by day, with real tasks and no mock chores', async ({ page }) => {
   cli('add', 'Call plumber', '--tags', 'Household', '--due', TODAY);
   cli('add', 'Pay the sitter', '--tags', 'Household', '--due', '2026-11-20');
   await page.reload();
@@ -108,7 +107,8 @@ test('Home todos shows this week grouped by day, with real tasks and mock chores
   await expect(page.getByRole('button', { name: 'Previous week' })).toHaveCount(0);
   await expect(page.locator('[data-home-day="2026-11-18"]')).toContainText('Call plumber');
   await expect(page.locator('[data-home-day="2026-11-20"]')).toContainText('Pay the sitter');
-  await expect(chore(page, 'Sweep the kitchen')).toBeVisible();
+  await expect(page.locator('[data-slot=chore-row]')).toHaveCount(0);
+  await expect(page.getByText('Sweep the kitchen')).toHaveCount(0);
   await expect(page.locator('[data-slot=board]')).toHaveCount(0);
 });
 
@@ -128,15 +128,10 @@ test('next week advances one week at a time and stops at 8 weeks ahead', async (
   await expect(week(page)).toHaveAttribute('data-week-offset', '8');
 });
 
-test('tapping a real Home todo opens the task sheet, and tapping a mock chore does nothing', async ({ page }) => {
+test('tapping a real Home todo opens the task sheet', async ({ page }) => {
   cli('add', 'Call plumber', '--tags', 'Household', '--due', TODAY);
   await page.reload();
   await openHome(page);
-
-  await chore(page, 'Sweep the kitchen').click();
-  await expect(page.locator('[data-slot=task-editor]')).toHaveCount(0);
-  await expect(page.locator('[data-slot=chore-row] [data-slot=take]')).toHaveCount(0);
-  await expect(chore(page, 'Sweep the kitchen').getByRole('checkbox')).toHaveCount(0);
 
   await row(page, 'Call plumber').getByRole('button', { name: 'Call plumber', exact: true }).click();
   await expect(page.locator('[data-slot=task-editor]')).toBeVisible();
